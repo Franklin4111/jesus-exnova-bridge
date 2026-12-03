@@ -9,10 +9,11 @@ from typing import Optional
 
 import certifi
 from fastapi import FastAPI, Header, HTTPException, Query
+from fastapi.responses import HTMLResponse
 
 app = FastAPI(
     title="Jesus Trading Bot - Exnova Read-only Bridge",
-    version="0.3.0"
+    version="0.3.1"
 )
 
 BRIDGE_SECRET = os.getenv("BRIDGE_SECRET", "")
@@ -28,24 +29,21 @@ except ValueError:
 
 
 def _worker(queue, email, password, asset, interval, count):
-    """Conector aislado: solo lectura de velas, nunca órdenes."""
-
     client = None
 
     try:
         import exnovaapi.api as api_module
         import exnovaapi.constants as constants
+        import exnovaapi.global_value as global_value
         from exnovaapi.stable_api import Exnova
+        from exnovaapi.ws.client import WebsocketClient
 
-        # Reemplaza el inicio WebSocket inseguro de la biblioteca.
         def verified_start_websocket(api):
-            gv = api_module.global_value
+            global_value.check_websocket_if_connect = None
+            global_value.check_websocket_if_error = False
+            global_value.websocket_error_reason = None
 
-            gv.check_websocket_if_connect = None
-            gv.check_websocket_if_error = False
-            gv.websocket_error_reason = None
-
-            api.websocket_client = api_module.WebsocketClient(api)
+            api.websocket_client = WebsocketClient(api)
 
             ssl_options = {
                 "cert_reqs": ssl.CERT_REQUIRED,
@@ -63,18 +61,20 @@ def _worker(queue, email, password, asset, interval, count):
             deadline = time.monotonic() + 25
 
             while time.monotonic() < deadline:
-                if gv.check_websocket_if_error:
-                    return False, str(gv.websocket_error_reason)[:200]
+                if global_value.check_websocket_if_error:
+                    return False, str(
+                        global_value.websocket_error_reason
+                    )[:200]
 
-                if gv.check_websocket_if_connect == 1:
+                if global_value.check_websocket_if_connect == 1:
                     return True, None
 
-                if gv.check_websocket_if_connect == 0:
+                if global_value.check_websocket_if_connect == 0:
                     return False, "WebSocket desconectado."
 
                 time.sleep(0.05)
 
-            return False, "Tiempo agotado en conexión WebSocket."
+            return False, "Tiempo agotado en WebSocket."
 
         client = Exnova(
             email,
@@ -82,10 +82,10 @@ def _worker(queue, email, password, asset, interval, count):
             active_account_type="PRACTICE"
         )
 
-        # Forzar validación de certificados HTTPS.
+        # Validación de certificados HTTPS.
         client.api.session.verify = certifi.where()
 
-        # Forzar validación TLS también en WebSocket.
+        # Sustituir el inicio WebSocket inseguro de la biblioteca.
         client.api.start_websocket = (
             lambda: verified_start_websocket(client.api)
         )
@@ -94,17 +94,15 @@ def _worker(queue, email, password, asset, interval, count):
 
         if not connected:
             raise RuntimeError(
-                "No se pudo conectar: " + str(reason)[:200]
+                "Conexión fallida: " + str(reason)[:200]
             )
 
-        # Seleccionar DEMO y verificar el modo real de la sesión.
         client.change_balance("PRACTICE")
-
         actual_mode = client.get_balance_mode()
 
         if actual_mode != "PRACTICE":
             raise RuntimeError(
-                "No se pudo confirmar la cuenta DEMO. "
+                "No se confirmó la cuenta DEMO. "
                 "Lectura cancelada."
             )
 
@@ -190,7 +188,7 @@ def home():
     return {
         "service": "Jesus Trading Bot - Exnova Bridge",
         "status": "online",
-        "version": "0.3.0",
+        "version": "0.3.1",
         "mode": "PRACTICE",
         "tradingEnabled": False
     }
@@ -201,7 +199,7 @@ def health():
     return {
         "ok": True,
         "service": "exnova-read-only-bridge",
-        "version": "0.3.0",
+        "version": "0.3.1",
         "credentialsConfigured": bool(
             EXNOVA_EMAIL and EXNOVA_PASSWORD
         ),
@@ -209,6 +207,97 @@ def health():
         "tradingEnabled": False,
         "tlsVerification": "required"
     }
+
+
+@app.get("/test", response_class=HTMLResponse)
+def test_page():
+    return """
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jesus Trading Bot</title>
+<style>
+body {
+    background:#101323;
+    color:white;
+    font-family:Arial,sans-serif;
+    padding:25px;
+    text-align:center;
+}
+input,button {
+    width:100%;
+    box-sizing:border-box;
+    padding:15px;
+    margin:10px 0;
+    border-radius:10px;
+}
+input {
+    background:#202943;
+    color:white;
+    border:1px solid #555;
+}
+button {
+    background:#7357ff;
+    color:white;
+    border:0;
+    font-weight:bold;
+}
+pre {
+    white-space:pre-wrap;
+    overflow-wrap:anywhere;
+    text-align:left;
+    background:#202943;
+    padding:12px;
+    border-radius:10px;
+}
+</style>
+</head>
+<body>
+<h2>Jesus Trading Bot</h2>
+<h3>Prueba de conexión Exnova DEMO</h3>
+
+<input id="secret" type="password"
+placeholder="Pega tu BRIDGE_SECRET">
+
+<button onclick="checkCandles()">PROBAR 30 VELAS</button>
+
+<pre id="result">Esperando prueba...</pre>
+
+<script>
+async function checkCandles() {
+    const secret = document.getElementById("secret").value;
+    const output = document.getElementById("result");
+
+    if (!secret) {
+        output.textContent = "Introduce tu clave secreta.";
+        return;
+    }
+
+    output.textContent = "Conectando con Exnova...";
+
+    try {
+        const response = await fetch(
+            "/candles?asset=EURUSD&interval=60&count=30",
+            {
+                headers: {
+                    "X-Bridge-Secret": secret
+                }
+            }
+        );
+
+        const data = await response.json();
+        output.textContent = JSON.stringify(data, null, 2);
+
+    } catch (error) {
+        output.textContent = "Error: " + error.message;
+    }
+}
+</script>
+</body>
+</html>
+"""
 
 
 @app.get("/candles")
