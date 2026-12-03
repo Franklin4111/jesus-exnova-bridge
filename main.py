@@ -2,36 +2,79 @@
 import os
 import hmac
 import time
+import ssl
+import threading
 import multiprocessing as mp
 from typing import Optional
 
+import certifi
 from fastapi import FastAPI, Header, HTTPException, Query
 
 app = FastAPI(
     title="Jesus Trading Bot - Exnova Read-only Bridge",
-    version="0.2.0"
+    version="0.3.0"
 )
 
 BRIDGE_SECRET = os.getenv("BRIDGE_SECRET", "")
 EXNOVA_EMAIL = os.getenv("EXNOVA_EMAIL", "")
 EXNOVA_PASSWORD = os.getenv("EXNOVA_PASSWORD", "")
 
-WORKER_TIMEOUT = max(
-    10,
-    min(int(os.getenv("WORKER_TIMEOUT_SECONDS", "35")), 90)
-)
+try:
+    WORKER_TIMEOUT = max(
+        10, min(int(os.getenv("WORKER_TIMEOUT_SECONDS", "35")), 90)
+    )
+except ValueError:
+    WORKER_TIMEOUT = 35
 
 
 def _worker(queue, email, password, asset, interval, count):
-    """Proceso aislado. Solo solicita velas. Nunca ejecuta órdenes."""
+    """Conector aislado: solo lectura de velas, nunca órdenes."""
 
     client = None
 
     try:
-        # No modificar archivos de la biblioteca.
-        # No desactivar la validación TLS.
-        from exnovaapi.stable_api import Exnova
+        import exnovaapi.api as api_module
         import exnovaapi.constants as constants
+        from exnovaapi.stable_api import Exnova
+
+        # Reemplaza el inicio WebSocket inseguro de la biblioteca.
+        def verified_start_websocket(api):
+            gv = api_module.global_value
+
+            gv.check_websocket_if_connect = None
+            gv.check_websocket_if_error = False
+            gv.websocket_error_reason = None
+
+            api.websocket_client = api_module.WebsocketClient(api)
+
+            ssl_options = {
+                "cert_reqs": ssl.CERT_REQUIRED,
+                "check_hostname": True,
+                "ca_certs": certifi.where()
+            }
+
+            api.websocket_thread = threading.Thread(
+                target=api.websocket.run_forever,
+                kwargs={"sslopt": ssl_options},
+                daemon=True
+            )
+            api.websocket_thread.start()
+
+            deadline = time.monotonic() + 25
+
+            while time.monotonic() < deadline:
+                if gv.check_websocket_if_error:
+                    return False, str(gv.websocket_error_reason)[:200]
+
+                if gv.check_websocket_if_connect == 1:
+                    return True, None
+
+                if gv.check_websocket_if_connect == 0:
+                    return False, "WebSocket desconectado."
+
+                time.sleep(0.05)
+
+            return False, "Tiempo agotado en conexión WebSocket."
 
         client = Exnova(
             email,
@@ -39,27 +82,38 @@ def _worker(queue, email, password, asset, interval, count):
             active_account_type="PRACTICE"
         )
 
+        # Forzar validación de certificados HTTPS.
+        client.api.session.verify = certifi.where()
+
+        # Forzar validación TLS también en WebSocket.
+        client.api.start_websocket = (
+            lambda: verified_start_websocket(client.api)
+        )
+
         connected, reason = client.connect()
 
         if not connected:
-            queue.put({
-                "ok": False,
-                "error": "No se pudo establecer conexión con Exnova.",
-                "detail": str(reason)[:200]
-            })
-            return
+            raise RuntimeError(
+                "No se pudo conectar: " + str(reason)[:200]
+            )
+
+        # Seleccionar DEMO y verificar el modo real de la sesión.
+        client.change_balance("PRACTICE")
+
+        actual_mode = client.get_balance_mode()
+
+        if actual_mode != "PRACTICE":
+            raise RuntimeError(
+                "No se pudo confirmar la cuenta DEMO. "
+                "Lectura cancelada."
+            )
 
         client.update_ACTIVES_OPCODE()
 
         active_list = getattr(constants, "ACTIVES", {})
 
         if asset not in active_list:
-            queue.put({
-                "ok": False,
-                "error": "Activo no encontrado.",
-                "asset": asset
-            })
-            return
+            raise RuntimeError("Activo no encontrado: " + asset)
 
         candles = client.get_candles(
             asset,
@@ -69,11 +123,7 @@ def _worker(queue, email, password, asset, interval, count):
         )
 
         if not isinstance(candles, list) or not candles:
-            queue.put({
-                "ok": False,
-                "error": "Exnova no devolvió velas."
-            })
-            return
+            raise RuntimeError("Exnova no devolvió velas.")
 
         result = []
 
@@ -91,16 +141,13 @@ def _worker(queue, email, password, asset, interval, count):
             })
 
         if not result:
-            queue.put({
-                "ok": False,
-                "error": "La respuesta no contiene velas válidas."
-            })
-            return
+            raise RuntimeError("No hay velas válidas.")
 
         queue.put({
             "ok": True,
             "source": "Exnova",
-            "requestedMode": "PRACTICE",
+            "mode": actual_mode,
+            "tradingEnabled": False,
             "asset": asset,
             "intervalSeconds": interval,
             "count": len(result),
@@ -111,13 +158,13 @@ def _worker(queue, email, password, asset, interval, count):
         queue.put({
             "ok": False,
             "error": "Error de conexión o lectura.",
-            "detail": str(exc)[:200]
+            "detail": str(exc)[:250]
         })
 
     finally:
         if client is not None:
             try:
-                client.api.close()
+                client.api.websocket.close()
             except Exception:
                 pass
 
@@ -130,8 +177,7 @@ def require_secret(secret: Optional[str]):
         )
 
     if not secret or not hmac.compare_digest(
-        secret,
-        BRIDGE_SECRET
+        secret, BRIDGE_SECRET
     ):
         raise HTTPException(
             status_code=401,
@@ -144,6 +190,7 @@ def home():
     return {
         "service": "Jesus Trading Bot - Exnova Bridge",
         "status": "online",
+        "version": "0.3.0",
         "mode": "PRACTICE",
         "tradingEnabled": False
     }
@@ -154,12 +201,13 @@ def health():
     return {
         "ok": True,
         "service": "exnova-read-only-bridge",
-        "version": "0.2.0",
+        "version": "0.3.0",
         "credentialsConfigured": bool(
             EXNOVA_EMAIL and EXNOVA_PASSWORD
         ),
         "mode": "PRACTICE",
-        "tradingEnabled": False
+        "tradingEnabled": False,
+        "tlsVerification": "required"
     }
 
 
@@ -175,7 +223,7 @@ def candles(
     if not EXNOVA_EMAIL or not EXNOVA_PASSWORD:
         raise HTTPException(
             status_code=503,
-            detail="Faltan las credenciales privadas de Exnova."
+            detail="Faltan las credenciales privadas."
         )
 
     asset = asset.strip().upper()
@@ -202,6 +250,7 @@ def candles(
     if process.is_alive():
         process.terminate()
         process.join(3)
+        queue.close()
 
         raise HTTPException(
             status_code=504,
@@ -209,28 +258,28 @@ def candles(
         )
 
     try:
-        if queue.empty():
-            raise HTTPException(
-                status_code=502,
-                detail="El proceso terminó sin devolver datos."
-            )
-
-        result = queue.get(timeout=2)
-
+        result = queue.get(timeout=3)
     except Exception:
-        raise HTTPException(
-            status_code=502,
-            detail="No se pudo recibir la respuesta del conector."
-        )
-
+        result = None
     finally:
         queue.close()
-        queue.join_thread()
+
+    if not isinstance(result, dict):
+        raise HTTPException(
+            status_code=502,
+            detail="El conector no devolvió una respuesta válida."
+        )
 
     if not result.get("ok"):
         raise HTTPException(
             status_code=502,
             detail=result
+        )
+
+    if result.get("mode") != "PRACTICE":
+        raise HTTPException(
+            status_code=403,
+            detail="La cuenta no está confirmada como DEMO."
         )
 
     return result
