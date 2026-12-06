@@ -4,17 +4,19 @@ import time
 import json
 import logging
 import threading
+import socket
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
 import certifi
+import requests
 import exnovaapi.global_value as gv
 import exnovaapi.constants as OP
 from exnovaapi.api import ExnovaAPI
 from exnovaapi.ws.client import WebsocketClient
 
-APP_VERSION = "3.0.0-WEB-READONLY"
+APP_VERSION = "3.1.0-WEB-READONLY"
 PORT = int(os.getenv("PORT", "10000"))
 STATIC = Path(__file__).parent / "static"
 logging.basicConfig(level=logging.INFO)
@@ -66,10 +68,15 @@ def connect_exnova(email, password):
         try:
             client = SecureAPI("ws.trade.exnova.com", email, password)
             client.session.verify = certifi.where()
+
+            # La biblioteca Exnova desactiva trust_env por defecto.
+            # Activarlo permite usar HTTPS_PROXY/HTTP_PROXY si Render los define.
+            client.session.trust_env = True
+
             original_request = client.session.request
 
             def timed_request(*args, **kwargs):
-                kwargs.setdefault("timeout", (15, 30))
+                kwargs.setdefault("timeout", (20, 25))
                 return original_request(*args, **kwargs)
 
             client.session.request = timed_request
@@ -82,10 +89,58 @@ def connect_exnova(email, password):
             connected_at = int(time.time())
             last_error = None
             return True, "Cuenta conectada. Modo de solo lectura."
+        except requests.exceptions.ConnectTimeout as exc:
+            last_error = "Render no pudo abrir conexión con el servidor de autenticación de Exnova. " + str(exc)[:300]
+            log.exception("Tiempo agotado conectando con Exnova")
+            return False, last_error
         except Exception as exc:
             last_error = str(exc)[:500]
             log.exception("Error conectando con Exnova")
             return False, last_error
+
+
+def auth_network_check():
+    """Comprueba DNS y acceso HTTPS desde el propio servidor Render."""
+    host = "auth.trade.exnova.com"
+    try:
+        addresses = sorted({
+            item[4][0]
+            for item in socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+        })
+    except Exception as exc:
+        return {
+            "ok": False, "stage": "dns", "host": host,
+            "error": str(exc)[:300]
+        }
+
+    try:
+        response = requests.get(
+            "https://" + host + "/",
+            timeout=(8, 8),
+            verify=certifi.where(),
+            allow_redirects=False
+        )
+        return {
+            "ok": True, "stage": "https", "host": host,
+            "resolved": addresses,
+            "httpStatus": int(response.status_code),
+            "message": "Render alcanza el host HTTPS de autenticación."
+        }
+    except requests.exceptions.ConnectTimeout as exc:
+        return {
+            "ok": False, "stage": "connect_timeout", "host": host,
+            "resolved": addresses, "error": str(exc)[:300]
+        }
+    except requests.exceptions.SSLError as exc:
+        return {
+            "ok": False, "stage": "tls", "host": host,
+            "resolved": addresses, "error": str(exc)[:300]
+        }
+    except Exception as exc:
+        return {
+            "ok": False, "stage": "https", "host": host,
+            "resolved": addresses, "error": str(exc)[:300]
+        }
 
 
 def candles_for(asset, interval, count=100):
@@ -188,6 +243,8 @@ class Handler(BaseHTTPRequestHandler):
             })
         if parsed.path == "/api/status":
             return self.send_json(200, status())
+        if parsed.path == "/api/network-check":
+            return self.send_json(200, auth_network_check())
         if parsed.path == "/api/candles":
             try:
                 q = parse_qs(parsed.query)
