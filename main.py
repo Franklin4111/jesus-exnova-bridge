@@ -1,3 +1,6 @@
+# PRIMERO importamos el parche
+import patch_ws 
+
 import os
 import logging
 import threading
@@ -6,7 +9,6 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from telegram import Update
 from telegram.ext import Application, CommandHandler, ContextTypes
 from iqoptionapi.api import IQOptionAPI
-import websocket
 
 logging.basicConfig(format='%(asctime)s - %(name)s - %(levelname)s - %(message)s', level=logging.INFO)
 
@@ -24,10 +26,10 @@ def run_dummy_server():
     server.serve_forever()
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.message.reply_text("🔥 Bot iniciado.\nEscribe /conectar para enlazar tu cuenta.")
+    await update.message.reply_text("🔥 Bot iniciado.\nEscribe /probar para conectar a Exnova.")
 
 async def probar(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.message.reply_text("🔍 Probando URLs de servidores...")
+    await update.message.reply_text("🔍 Conectando a Exnova...")
     
     email = os.getenv("EXNOVA_EMAIL")
     password = os.getenv("EXNOVA_PASSWORD")
@@ -36,49 +38,27 @@ async def probar(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("❌ Faltan las credenciales.")
         return
 
-    # Parche para que no explote
-    def parche_on_close(self, *args, **kwargs):
-        pass
-    websocket.WebSocketApp.on_close = parche_on_close
-
-    urls = [
-        "iqoption.com",
-        "ws.iqoption.com",
-        "eu.iqoption.com",
-        "ws.eu.iqoption.com",
-        "exnova.com",
-        "ws.exnova.com",
-        "api.exnova.com"
-    ]
-
-    for url in urls:
-        try:
-            await update.message.reply_text(f"Probando: {url}...")
-            api = IQOptionAPI(url, email, password)
-            loop = asyncio.get_event_loop()
+    try:
+        # Usamos la URL que sabemos que existe
+        api = IQOptionAPI("ws.exnova.com", email, password)
+        loop = asyncio.get_event_loop()
+        
+        # 20 segundos de margen para que conecte
+        check, reason = await asyncio.wait_for(
+            loop.run_in_executor(None, api.connect), 
+            timeout=20.0
+        )
+        
+        if check:
+            saldo = api.get_balance()
+            await update.message.reply_text(f"✅ ¡CONECTADO A EXNOVA!\nSaldo actual: ${saldo}")
+        else:
+            await update.message.reply_text(f"❌ Error de conexión: {reason}")
             
-            # Intentamos conectar rápido (5 segundos)
-            check, reason = await asyncio.wait_for(
-                loop.run_in_executor(None, api.connect), 
-                timeout=5.0
-            )
-            
-            if check:
-                await update.message.reply_text(f"✅ ¡ÉXITO! Conectado usando: {url}")
-                return # Si funciona, paramos
-            else:
-                await update.message.reply_text(f"❌ Falló {url}: {reason}")
-                
-        except asyncio.TimeoutError:
-            await update.message.reply_text(f"⏳ Timeout en {url}")
-        except Exception as e:
-            await update.message.reply_text(f"❌ Error en {url}: {str(e)[:50]}...")
-            
-    await update.message.reply_text("🏁 Prueba terminada. Ninguna URL funcionó.")
-
-# Mantenemos el comando conectar por si acaso
-async def conectar(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.message.reply_text("Usa /probar para buscar el servidor correcto primero.")
+    except asyncio.TimeoutError:
+        await update.message.reply_text("❌ Timeout: Exnova no respondió.")
+    except Exception as e:
+        await update.message.reply_text(f"❌ Error del sistema: {str(e)}")
 
 def main():
     token = os.getenv("TELEGRAM_TOKEN")
@@ -89,7 +69,6 @@ def main():
     application = Application.builder().token(token).build()
     application.add_handler(CommandHandler("start", start))
     application.add_handler(CommandHandler("probar", probar))
-    application.add_handler(CommandHandler("conectar", conectar))
     
     print("✅ Bot escuchando en Telegram...")
     application.run_polling(drop_pending_updates=True)
