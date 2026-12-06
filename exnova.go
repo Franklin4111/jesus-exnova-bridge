@@ -24,8 +24,8 @@ func NewExnovaClient() (*ExnovaClient, error) {
 
 	log.Println("🔌 Conectando a Exnova con:", email)
 	
-	// NOTA: Aquí irá la función real de la librería más adelante.
-	// Por ahora, vamos a hacer que falle a propósito para que veas el mensaje en Telegram.
+	// Aquí a propósito devolvemos un error para que el bot de Telegram nos avise
+	var err error = fmt.Errorf("Falta implementar la función real de login de la librería")
 	
-	return nil, fmt.Errorf("Falta implementar la función real de login de la librería")
+	return nil, err
 }
