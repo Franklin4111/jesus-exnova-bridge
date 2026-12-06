@@ -1,2 +1,5 @@
+
 python-telegram-bot>=22.0,<23.0
--e git+https://github.com/williansandi/iqoptionapi-2025-Atualizada-.git#egg=iqoptionapi
+git+https://github.com/CassDs/exnovaapi.git
+certifi
+websocket-client==1.8.0
