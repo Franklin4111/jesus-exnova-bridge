@@ -1,3 +1,4 @@
+
 from __future__ import annotations
 
 import os
@@ -17,7 +18,7 @@ import certifi
 from fastapi import FastAPI, Header, HTTPException, Query
 from fastapi.responses import HTMLResponse, JSONResponse, FileResponse
 
-APP_VERSION = "0.7.1"
+APP_VERSION = "0.7.2"
 REFRESH_SECONDS = 60
 CANDLE_INTERVAL = 60
 CANDLE_COUNT = 100
@@ -57,16 +58,10 @@ except ValueError:
 
 def require_secret(secret: Optional[str]) -> None:
     if not BRIDGE_SECRET:
-        raise HTTPException(
-            503,
-            "BRIDGE_SECRET no está configurado."
-        )
+        raise HTTPException(503, "BRIDGE_SECRET no está configurado.")
 
     if not secret or not hmac.compare_digest(secret, BRIDGE_SECRET):
-        raise HTTPException(
-            401,
-            "Clave de acceso incorrecta."
-        )
+        raise HTTPException(401, "Clave de acceso incorrecta.")
 
 
 def validate_telegram_init_data(init_data: Optional[str]) -> dict:
@@ -123,10 +118,7 @@ def validate_telegram_init_data(init_data: Optional[str]) -> dict:
     except HTTPException:
         raise
     except Exception:
-        raise HTTPException(
-            401,
-            "Autenticación de Telegram no válida."
-        )
+        raise HTTPException(401, "Autenticación de Telegram no válida.")
 
 
 def require_telegram(x_telegram_init_data: Optional[str]) -> dict:
@@ -220,7 +212,6 @@ def _worker(queue, email, password, asset, interval, count):
         from exnovaapi.stable_api import Exnova
         from exnovaapi.ws.client import WebsocketClient
 
-        # TLS
         original_init = api_module.ExnovaAPI.__init__
 
         def secure_init(self, *args, **kwargs):
@@ -229,7 +220,6 @@ def _worker(queue, email, password, asset, interval, count):
 
         api_module.ExnovaAPI.__init__ = secure_init
 
-        # WebSocket seguro
         def verified_start_websocket(api):
             global_value.check_websocket_if_connect = None
             global_value.check_websocket_if_error = False
@@ -271,7 +261,6 @@ def _worker(queue, email, password, asset, interval, count):
 
         api_module.ExnovaAPI.start_websocket = verified_start_websocket
 
-        # Login DEMO
         client = Exnova(
             email,
             password,
@@ -296,7 +285,6 @@ def _worker(queue, email, password, asset, interval, count):
         if account_mode != "PRACTICE":
             raise RuntimeError("No se pudo confirmar la cuenta DEMO.")
 
-        # Mercado
         client.update_ACTIVES_OPCODE()
 
         active_list = getattr(constants, "ACTIVES", {})
@@ -307,7 +295,6 @@ def _worker(queue, email, password, asset, interval, count):
         active_id = active_list[asset]
         diagnostics["activeId"] = int(active_id)
 
-        # Hora del servidor
         server_time = None
         clock_source = "EXNOVA_SERVER"
 
@@ -325,7 +312,6 @@ def _worker(queue, email, password, asset, interval, count):
         diagnostics["clockSource"] = clock_source
         diagnostics["serverTime"] = server_time
 
-        # Solicitar velas directamente
         client.api.candles.candles_data = None
 
         client.api.getcandles(
@@ -345,8 +331,6 @@ def _worker(queue, email, password, asset, interval, count):
                     + str(global_value.websocket_error_reason)[:150]
                 )
 
-            # No llamar check_connect(): ese método no existe
-            # en ExnovaAPI. Comprobar el estado WebSocket global.
             if global_value.check_websocket_if_connect != 1:
                 raise RuntimeError(
                     "La conexión WebSocket con Exnova se perdió."
@@ -365,7 +349,6 @@ def _worker(queue, email, password, asset, interval, count):
                 "Exnova no entregó velas dentro del tiempo límite."
             )
 
-        # Normalizar velas
         normalized = []
 
         for candle in candles[-count:]:
@@ -522,6 +505,121 @@ def read_demo_candles(
         raise HTTPException(403, "Cuenta DEMO no confirmada.")
 
     return result
+
+
+# =========================================================
+# DIAGNÓSTICO DE CONEXIÓN EXNOVA
+# =========================================================
+
+@app.get("/diagnose")
+def diagnose(
+    asset: str = Query("EURUSD", min_length=3, max_length=12),
+    x_bridge_secret: Optional[str] = Header(default=None)
+):
+    require_secret(x_bridge_secret)
+
+    asset = asset.strip().upper()
+
+    if asset not in WATCHLIST:
+        raise HTTPException(400, "Mercado no permitido.")
+
+    if not EXNOVA_EMAIL or not EXNOVA_PASSWORD:
+        return {
+            "ok": False,
+            "stage": "CREDENTIALS",
+            "error": "Faltan EXNOVA_EMAIL o EXNOVA_PASSWORD en Render.",
+            "diagnostics": {
+                "credentialsConfigured": False
+            }
+        }
+
+    ctx = mp.get_context("spawn")
+    queue = ctx.Queue()
+
+    process = ctx.Process(
+        target=_worker,
+        args=(
+            queue,
+            EXNOVA_EMAIL,
+            EXNOVA_PASSWORD,
+            asset,
+            CANDLE_INTERVAL,
+            CANDLE_COUNT
+        ),
+        daemon=True
+    )
+
+    try:
+        process.start()
+        process.join(WORKER_TIMEOUT)
+
+        if process.is_alive():
+            process.terminate()
+            process.join(3)
+
+            return {
+                "ok": False,
+                "stage": "TIMEOUT",
+                "error": "El proceso de Exnova superó el tiempo límite.",
+                "diagnostics": {
+                    "credentialsConfigured": True,
+                    "workerTimeoutSeconds": WORKER_TIMEOUT
+                }
+            }
+
+        try:
+            result = queue.get(timeout=3)
+        except Exception:
+            result = None
+
+        if not isinstance(result, dict):
+            return {
+                "ok": False,
+                "stage": "WORKER",
+                "error": "El proceso terminó sin devolver información.",
+                "diagnostics": {}
+            }
+
+        diagnostics = result.get("diagnostics", {})
+
+        if not result.get("ok"):
+            if not diagnostics.get("login"):
+                stage = "LOGIN"
+            elif not diagnostics.get("websocket"):
+                stage = "WEBSOCKET"
+            else:
+                stage = "CANDLES"
+
+            return {
+                "ok": False,
+                "stage": stage,
+                "error": result.get("detail", "Error desconocido."),
+                "diagnostics": diagnostics
+            }
+
+        return {
+            "ok": True,
+            "stage": "CONNECTED",
+            "message": "Exnova entregó velas correctamente.",
+            "asset": asset,
+            "accountMode": result.get("mode"),
+            "candlesReceived": len(result.get("candles", [])),
+            "diagnostics": diagnostics
+        }
+
+    except Exception as exc:
+        return {
+            "ok": False,
+            "stage": "SERVER",
+            "error": str(exc)[:250],
+            "diagnostics": {}
+        }
+
+    finally:
+        try:
+            queue.close()
+        except Exception:
+            pass
 
 
 # =========================================================
