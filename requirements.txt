@@ -1,7 +1,0 @@
-fastapi==0.115.12
-uvicorn[standard]==0.34.0
-websocket-client==1.8.0
-requests>=2.32.3
-certifi>=2024.12.14
-# Fork del usuario, fijado a un commit concreto; NO es SDK oficial de Exnova.
-exnovaapi @ git+https://github.com/Franklin4111/exnovaapi.git@0a7cfb90a64d4f9f1d677a60182396e66274fa63
