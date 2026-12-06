@@ -6,6 +6,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from telegram import Update
 from telegram.ext import Application, CommandHandler, ContextTypes
 from iqoptionapi.api import IQOptionAPI
+import websocket
 
 logging.basicConfig(format='%(asctime)s - %(name)s - %(levelname)s - %(message)s', level=logging.INFO)
 
@@ -27,7 +28,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def conectar(update: Update, context: ContextTypes.DEFAULT_TYPE):
     global api
-    await update.message.reply_text("⏳ Conectando a Exnova... (máximo 15 segundos)")
+    await update.message.reply_text("⏳ Conectando a Exnova con parche... (máximo 15 segundos)")
     
     email = os.getenv("EXNOVA_EMAIL")
     password = os.getenv("EXNOVA_PASSWORD")
@@ -37,26 +38,31 @@ async def conectar(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     try:
-        # Le pasamos la URL de Exnova directamente
+        # --- EL PARCHE PARA EL ERROR on_close ---
+        # Sobrescribimos la función para que acepte los argumentos extra que manda Exnova
+        def parche_on_close(self, *args, **kwargs):
+            pass # No hace nada, solo evita que el bot explote
+        
+        websocket.WebSocketApp.on_close = parche_on_close
+        # ---------------------------------------
+
         api = IQOptionAPI("ws.exnova.com", email, password)
         
         loop = asyncio.get_event_loop()
         
-        # Ejecutamos la conexión y esperamos máximo 15 seg
         check, reason = await asyncio.wait_for(
             loop.run_in_executor(None, api.connect), 
             timeout=15.0
         )
         
         if check:
-            # Si conectó, pedimos el saldo de la cuenta demo
             saldo = api.get_balance()
             await update.message.reply_text(f"✅ ¡Conectado con éxito a Exnova!\nSaldo actual: ${saldo}")
         else:
             await update.message.reply_text(f"❌ Error de conexión: {reason}")
             
     except asyncio.TimeoutError:
-        await update.message.reply_text("❌ Timeout: Exnova no respondió. La IP de Render puede estar bloqueada o la URL es incorrecta.")
+        await update.message.reply_text("❌ Timeout: Exnova no respondió a tiempo.")
     except Exception as e:
         await update.message.reply_text(f"❌ Error del sistema: {str(e)}")
 
