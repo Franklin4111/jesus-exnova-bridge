@@ -8,194 +8,386 @@
 <title>JESUS EXNOVA</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
-:root{--bg:#090817;--panel:#17142d;--line:#342b55;--purple:#956aff;--text:#f7f3ff;--muted:#aaa2c3;--green:#31d69a;--red:#ff5878;--yellow:#f6c96b}
+:root{
+ --bg:#090817;
+ --panel:#17142d;
+ --line:#342b55;
+ --purple:#956aff;
+ --text:#f7f3ff;
+ --muted:#aaa2c3;
+ --green:#31d69a;
+ --red:#ff5878;
+ --yellow:#f6c96b
+}
 *{box-sizing:border-box}
-body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 50% -10%,#382365,#111027 45%,var(--bg) 80%);color:var(--text);font-family:Arial,sans-serif;padding:18px 15px 30px}
+body{
+ margin:0;
+ min-height:100vh;
+ background:radial-gradient(ellipse at 50% -10%,#382365,#111027 45%,var(--bg) 80%);
+ color:var(--text);
+ font-family:Arial,sans-serif;
+ padding:18px 15px 30px
+}
 .wrap{max-width:520px;margin:auto}
-header{display:flex;align-items:center;justify-content:space-between;margin:5px 2px 20px}
+header{
+ display:flex;
+ align-items:center;
+ justify-content:space-between;
+ margin:5px 2px 20px
+}
 .brand{display:flex;align-items:center;gap:11px}
-.logo{width:44px;height:44px;border-radius:14px;background:linear-gradient(145deg,#a77bff,#5735c9);display:grid;place-items:center;box-shadow:0 8px 28px #8153ff55;font-size:22px}
+.logo{
+ width:44px;height:44px;border-radius:14px;
+ background:linear-gradient(145deg,#a77bff,#5735c9);
+ display:grid;place-items:center;
+ box-shadow:0 8px 28px #8153ff55;
+ font-size:22px
+}
 h1{font-size:17px;letter-spacing:1.5px;margin:0}
 .sub{font-size:11px;color:var(--muted);margin-top:4px}
-.pill{font-size:10px;font-weight:bold;padding:8px 10px;border-radius:99px;border:1px solid #3d355b;background:#1c1930;color:#d7ceff}
-.card{background:linear-gradient(155deg,#1b1833,#111024);border:1px solid var(--line);border-radius:21px;padding:17px;margin:13px 0;box-shadow:0 12px 35px #0003}
-.label{font-size:10px;color:var(--muted);font-weight:bold;letter-spacing:1.4px;margin-bottom:10px}
-select,button{width:100%;border:1px solid var(--line);border-radius:13px;padding:15px;background:#100e21;color:var(--text);font-size:15px;font-weight:bold}
-button{margin-top:12px;background:linear-gradient(100deg,#8b5cf6,#6538d5);border:0;cursor:pointer}
+.pill{
+ font-size:10px;font-weight:bold;padding:8px 10px;
+ border-radius:99px;border:1px solid #3d355b;
+ background:#1c1930;color:#d7ceff
+}
+.card{
+ background:linear-gradient(155deg,#1b1833,#111024);
+ border:1px solid var(--line);
+ border-radius:21px;padding:17px;margin:13px 0;
+ box-shadow:0 12px 35px #0003
+}
+.label{
+ font-size:10px;color:var(--muted);font-weight:bold;
+ letter-spacing:1.4px;margin-bottom:10px
+}
+select,button{
+ width:100%;border:1px solid var(--line);
+ border-radius:13px;padding:15px;
+ background:#100e21;color:var(--text);
+ font-size:15px;font-weight:bold
+}
+button{
+ margin-top:12px;
+ background:linear-gradient(100deg,#8b5cf6,#6538d5);
+ border:0;cursor:pointer
+}
 button:disabled{opacity:.5}
 .signal-card{text-align:center;padding:22px 16px}
-.orb{width:112px;height:112px;margin:7px auto 17px;border-radius:50%;display:grid;place-items:center;background:radial-gradient(circle at 35% 28%,#a78bfa,#6638c9 48%,#25134d 76%);box-shadow:0 0 0 9px #8b5cf622,0 0 45px #8b5cf655;position:relative}
-.orb:after{content:"";position:absolute;inset:-8px;border-radius:50%;border:1px solid #a78bfa66;animation:pulse 2.4s infinite}
+.orb{
+ width:112px;height:112px;margin:7px auto 17px;
+ border-radius:50%;display:grid;place-items:center;
+ background:radial-gradient(circle at 35% 28%,#a78bfa,#6638c9 48%,#25134d 76%);
+ box-shadow:0 0 0 9px #8b5cf622,0 0 45px #8b5cf655;
+ position:relative
+}
+.orb:after{
+ content:"";position:absolute;inset:-8px;
+ border-radius:50%;border:1px solid #a78bfa66;
+ animation:pulse 2.4s infinite
+}
 .orb span{font-size:34px}
 @keyframes pulse{to{transform:scale(1.22);opacity:0}}
 .signal{font-size:34px;font-weight:950;margin:0}
-.compra{color:var(--green)}.venta{color:var(--red)}.esperar{color:var(--yellow)}.none{color:#d8d2eb}
-.reason{font-size:12px;color:var(--muted);line-height:1.5;margin:9px auto 0;max-width:340px}
-.status{display:flex;justify-content:center;align-items:center;gap:7px;color:var(--muted);font-size:11px;margin-top:15px}
+.compra{color:var(--green)}
+.venta{color:var(--red)}
+.esperar{color:var(--yellow)}
+.none{color:#d8d2eb}
+.reason{
+ font-size:12px;color:var(--muted);
+ line-height:1.5;margin:9px auto 0;max-width:340px
+}
+.status{
+ display:flex;justify-content:center;align-items:center;
+ gap:7px;color:var(--muted);font-size:11px;margin-top:15px
+}
 .dot{width:7px;height:7px;border-radius:50%;background:var(--yellow)}
-.dot.ok{background:var(--green)}.dot.err{background:var(--red)}
+.dot.ok{background:var(--green)}
+.dot.err{background:var(--red)}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:9px}
-.metric{background:#100e21;border:1px solid #292342;border-radius:13px;padding:12px}
-.metric small{display:block;color:var(--muted);font-size:10px;margin-bottom:6px}
-.metric strong{font-size:16px}
+.metric{
+ background:#100e21;border:1px solid #292342;
+ border-radius:13px;padding:12px
+}
+.metric small{
+ display:block;color:var(--muted);
+ font-size:10px;margin-bottom:6px
+}
+.metric strong{font-size:16px;overflow-wrap:anywhere}
 .scan{display:none;color:#c9baff;font-size:11px;margin-top:10px}
 .scan.show{display:block}
-.spinner{display:inline-block;width:11px;height:11px;border:2px solid #ffffff33;border-top-color:#c8b5ff;border-radius:50%;animation:spin .8s linear infinite;vertical-align:-2px;margin-right:6px}
+.spinner{
+ display:inline-block;width:11px;height:11px;
+ border:2px solid #ffffff33;border-top-color:#c8b5ff;
+ border-radius:50%;animation:spin .8s linear infinite;
+ vertical-align:-2px;margin-right:6px
+}
 @keyframes spin{to{transform:rotate(360deg)}}
-.errorbox{display:none;background:#3a1728;border:1px solid #7c3048;color:#ffc4d1;border-radius:12px;padding:11px;font-size:12px;margin-top:12px}
+.errorbox{
+ display:none;background:#3a1728;border:1px solid #7c3048;
+ color:#ffc4d1;border-radius:12px;padding:11px;
+ font-size:12px;margin-top:12px
+}
 .errorbox.show{display:block}
-.foot{color:#807995;font-size:10px;line-height:1.5;text-align:center;margin:17px 8px}
+.foot{
+ color:#807995;font-size:10px;line-height:1.5;
+ text-align:center;margin:17px 8px
+}
 </style>
 </head>
 <body>
 <div class="wrap">
+
 <header>
-<div class="brand">
-<div class="logo">✦</div>
-<div><h1>JESUS EXNOVA</h1><div class="sub">ANÁLISIS DE MERCADO</div></div>
-</div>
-<div class="pill">● DEMO</div>
+ <div class="brand">
+  <div class="logo">✦</div>
+  <div>
+   <h1>JESUS EXNOVA</h1>
+   <div class="sub">ANÁLISIS DE MERCADO</div>
+  </div>
+ </div>
+ <div class="pill">● REAL</div>
 </header>
 
 <section class="card">
-<div class="label">SELECCIONA EL MERCADO</div>
-<select id="asset">
-<option value="EURUSD">EUR / USD</option>
-<option value="GBPUSD">GBP / USD</option>
-<option value="USDJPY">USD / JPY</option>
-<option value="USDCHF">USD / CHF</option>
-<option value="AUDUSD">AUD / USD</option>
-<option value="USDCAD">USD / CAD</option>
-<option value="NZDUSD">NZD / USD</option>
-<option value="EURJPY">EUR / JPY</option>
-<option value="GBPJPY">GBP / JPY</option>
-<option value="EURGBP">EUR / GBP</option>
-<option value="EURCHF">EUR / CHF</option>
-<option value="AUDCAD">AUD / CAD</option>
-</select>
-<button id="analyzeBtn">ACTUALIZAR ANÁLISIS</button>
-<div class="scan" id="scan"><span class="spinner"></span>Analizando velas de Exnova...</div>
-<div class="errorbox" id="error"></div>
+ <div class="label">SELECCIONA EL MERCADO</div>
+
+ <select id="asset">
+  <option value="EURUSD">EUR / USD</option>
+  <option value="GBPUSD">GBP / USD</option>
+  <option value="USDJPY">USD / JPY</option>
+  <option value="USDCHF">USD / CHF</option>
+  <option value="AUDUSD">AUD / USD</option>
+  <option value="USDCAD">USD / CAD</option>
+  <option value="NZDUSD">NZD / USD</option>
+  <option value="EURJPY">EUR / JPY</option>
+  <option value="GBPJPY">GBP / JPY</option>
+  <option value="EURGBP">EUR / GBP</option>
+  <option value="EURCHF">EUR / CHF</option>
+  <option value="AUDCAD">AUD / CAD</option>
+ </select>
+
+ <button id="analyzeBtn">ACTUALIZAR ANÁLISIS</button>
+
+ <div class="scan" id="scan">
+  <span class="spinner"></span>
+  Analizando velas de Exnova...
+ </div>
+
+ <div class="errorbox" id="error"></div>
 </section>
 
 <section class="card signal-card">
-<div class="label">SEÑAL DEL SERVIDOR</div>
-<div class="orb"><span>◎</span></div>
-<p class="signal none" id="signal">SIN DATOS</p>
-<p class="reason" id="reason">Esperando conexión con Telegram...</p>
-<div class="status"><span class="dot" id="dot"></span><span id="status">ESPERANDO CONEXIÓN</span></div>
+ <div class="label">SEÑAL DEL SERVIDOR</div>
+ <div class="orb"><span>◎</span></div>
+
+ <p class="signal none" id="signal">SIN DATOS</p>
+ <p class="reason" id="reason">
+  Esperando conexión con Telegram...
+ </p>
+
+ <div class="status">
+  <span class="dot" id="dot"></span>
+  <span id="status">ESPERANDO CONEXIÓN</span>
+ </div>
 </section>
 
 <section class="card">
-<div class="label">DATOS DEL ANÁLISIS</div>
-<div class="grid">
-<div class="metric"><small>PRECIO</small><strong id="price">--</strong></div>
-<div class="metric"><small>TENDENCIA</small><strong id="trend">--</strong></div>
-<div class="metric"><small>RSI 14</small><strong id="rsi">--</strong></div>
-<div class="metric"><small>EMA 9</small><strong id="ema9">--</strong></div>
-<div class="metric"><small>EMA 21</small><strong id="ema21">--</strong></div>
-<div class="metric"><small>EMA 50</small><strong id="ema50">--</strong></div>
-<div class="metric"><small>MACD</small><strong id="macd">--</strong></div>
-<div class="metric"><small>ACTUALIZACIÓN</small><strong id="updated">--</strong></div>
-</div>
+ <div class="label">DATOS DEL ANÁLISIS</div>
+
+ <div class="grid">
+  <div class="metric">
+   <small>PRECIO</small>
+   <strong id="price">--</strong>
+  </div>
+
+  <div class="metric">
+   <small>TENDENCIA</small>
+   <strong id="trend">--</strong>
+  </div>
+
+  <div class="metric">
+   <small>RSI 14</small>
+   <strong id="rsi">--</strong>
+  </div>
+
+  <div class="metric">
+   <small>EMA 9</small>
+   <strong id="ema9">--</strong>
+  </div>
+
+  <div class="metric">
+   <small>EMA 21</small>
+   <strong id="ema21">--</strong>
+  </div>
+
+  <div class="metric">
+   <small>EMA 50</small>
+   <strong id="ema50">--</strong>
+  </div>
+
+  <div class="metric">
+   <small>MACD</small>
+   <strong id="macd">--</strong>
+  </div>
+
+  <div class="metric">
+   <small>ACTUALIZACIÓN</small>
+   <strong id="updated">--</strong>
+  </div>
+ </div>
 </section>
-<p class="foot">Solo análisis informativo en cuenta PRACTICE / DEMO. No ejecuta operaciones. Las señales no garantizan resultados.</p>
+
+<p class="foot">
+ Solo análisis informativo en cuenta REAL.
+ No ejecuta operaciones. Las señales no garantizan resultados.
+</p>
+
 </div>
 
 <script>
 (() => {
-const tg=window.Telegram?.WebApp;
-const $=id=>document.getElementById(id);
-let busy=false;
+ const tg = window.Telegram?.WebApp;
+ const $ = id => document.getElementById(id);
 
-if(tg){
- tg.ready();
- tg.expand();
- try{tg.setHeaderColor("#090817");tg.setBackgroundColor("#090817")}catch(e){}
-}
+ let busy = false;
+ let timer = null;
 
-function clearMetrics(){
- ["price","trend","rsi","ema9","ema21","ema50","macd","updated"].forEach(id=>$(id).textContent="--");
-}
+ if(tg){
+  tg.ready();
+  tg.expand();
 
-function noData(message){
- $("signal").textContent="SIN DATOS";
- $("signal").className="signal none";
- $("reason").textContent=message;
- $("dot").className="dot err";
- $("status").textContent="SIN DATOS";
- $("error").textContent=message;
- $("error").className="errorbox show";
- clearMetrics();
-}
-
-function showData(d){
- const s=String(d.signal||"ESPERAR").toUpperCase();
- $("signal").textContent=s;
- $("signal").className="signal "+(s==="COMPRA"?"compra":s==="VENTA"?"venta":"esperar");
- $("reason").textContent=d.reason||"Análisis recibido.";
- $("dot").className="dot ok";
- $("status").textContent="CONECTADO · EXNOVA DEMO";
- $("error").className="errorbox";
- const i=d.indicators||{};
- $("price").textContent=Number(d.price).toFixed(6);
- $("trend").textContent=d.trend||"--";
- $("rsi").textContent=i.rsi14??"--";
- $("ema9").textContent=i.ema9??"--";
- $("ema21").textContent=i.ema21??"--";
- $("ema50").textContent=i.ema50??"--";
- $("macd").textContent=i.macd??"--";
- $("updated").textContent=new Date(d.updatedAt*1000).toLocaleTimeString();
-}
-
-async function analyze(){
- if(busy)return;
- if(!tg||!tg.initData){
-  noData("Abre esta página desde el botón Menú de tu bot en Telegram.");
-  return;
+  try{
+   tg.setHeaderColor("#090817");
+   tg.setBackgroundColor("#090817");
+  }catch(e){}
  }
- busy=true;
- $("analyzeBtn").disabled=true;
- $("scan").className="scan show";
- $("signal").textContent="ANALIZANDO";
- $("signal").className="signal none";
- $("reason").textContent="Consultando datos recientes...";
- $("dot").className="dot";
- $("status").textContent="ANÁLISIS EN CURSO";
- const controller=new AbortController();
- const timeout=setTimeout(()=>controller.abort(),55000);
- try{
-  const asset=$("asset").value;
-  const response=await fetch("/app/analyze?asset="+encodeURIComponent(asset),{
-   cache:"no-store",
-   headers:{"X-Telegram-Init-Data":tg.initData},
-   signal:controller.signal
-  });
-  const data=await response.json();
-  if(!response.ok||!data.ok)throw new Error(data.detail||"Error del servidor.");
-  if(data.mode!=="PRACTICE"||data.tradingEnabled!==false)throw new Error("El servidor no confirmó el modo DEMO.");
-  showData(data);
- }catch(e){
-  noData(e.name==="AbortError"?"El servidor tardó demasiado. Intenta nuevamente.":e.message);
- }finally{
-  clearTimeout(timeout);
-  busy=false;
-  $("analyzeBtn").disabled=false;
-  $("scan").className="scan";
- }
-}
 
-$("analyzeBtn").addEventListener("click",analyze);
-$("asset").addEventListener("change",()=>noData("Mercado cambiado. Pulsa ACTUALIZAR ANÁLISIS."));
-if(tg&&tg.initData){
- analyze();
- setInterval(analyze,60000);
-}else{
- noData("Abre la Mini App desde Telegram.");
-}
-document.addEventListener("visibilitychange",()=>{
- if(!document.hidden&&tg?.initData)analyze();
-});
+ function clearMetrics(){
+  [
+   "price","trend","rsi","ema9",
+   "ema21","ema50","macd","updated"
+  ].forEach(id => $(id).textContent="--");
+ }
+
+ function noData(message){
+  $("signal").textContent="SIN DATOS";
+  $("signal").className="signal none";
+  $("reason").textContent=message;
+  $("dot").className="dot err";
+  $("status").textContent="SIN DATOS";
+  $("error").textContent=message;
+  $("error").className="errorbox show";
+  clearMetrics();
+ }
+
+ function showData(d){
+  const s=String(d.signal || "ESPERAR").toUpperCase();
+
+  $("signal").textContent=s;
+  $("signal").className="signal "+
+   (s==="COMPRA"?"compra":
+   s==="VENTA"?"venta":"esperar");
+
+  $("reason").textContent=d.reason || "Análisis recibido.";
+  $("dot").className="dot ok";
+  $("status").textContent="CONECTADO · EXNOVA REAL";
+  $("error").className="errorbox";
+
+  const i=d.indicators || {};
+
+  $("price").textContent=Number(d.price).toFixed(6);
+  $("trend").textContent=d.trend || "--";
+  $("rsi").textContent=i.rsi14 ?? "--";
+  $("ema9").textContent=i.ema9 ?? "--";
+  $("ema21").textContent=i.ema21 ?? "--";
+  $("ema50").textContent=i.ema50 ?? "--";
+  $("macd").textContent=i.macd ?? "--";
+
+  const timestamp=Number(d.updatedAt);
+  $("updated").textContent=timestamp
+   ? new Date(timestamp*1000).toLocaleTimeString()
+   : "--";
+ }
+
+ async function analyze(){
+  if(busy)return;
+
+  if(!tg || !tg.initData){
+   noData("Abre esta página desde el botón Menú de tu bot en Telegram.");
+   return;
+  }
+
+  busy=true;
+  $("analyzeBtn").disabled=true;
+  $("scan").className="scan show";
+  $("signal").textContent="ANALIZANDO";
+  $("signal").className="signal none";
+  $("reason").textContent="Consultando datos recientes...";
+  $("dot").className="dot";
+  $("status").textContent="ANÁLISIS EN CURSO";
+
+  const controller=new AbortController();
+  const timeout=setTimeout(()=>controller.abort(),55000);
+
+  try{
+   const asset=$("asset").value;
+
+   const response=await fetch(
+    "/app/analyze?asset="+encodeURIComponent(asset),
+    {
+     cache:"no-store",
+     headers:{
+      "X-Telegram-Init-Data":tg.initData
+     },
+     signal:controller.signal
+    }
+   );
+
+   const data=await response.json();
+
+   if(!response.ok || !data.ok){
+    throw new Error(data.detail || "Error del servidor.");
+   }
+
+   if(data.mode!=="REAL" || data.tradingEnabled!==false){
+    throw new Error("El servidor no confirmó el modo REAL de solo lectura.");
+   }
+
+   showData(data);
+
+  }catch(e){
+   noData(
+    e.name==="AbortError"
+     ? "El servidor tardó demasiado. Intenta nuevamente."
+     : e.message
+   );
+  }finally{
+   clearTimeout(timeout);
+   busy=false;
+   $("analyzeBtn").disabled=false;
+   $("scan").className="scan";
+  }
+ }
+
+ $("analyzeBtn").addEventListener("click",analyze);
+
+ $("asset").addEventListener("change",()=>{
+  noData("Mercado cambiado. Pulsa ACTUALIZAR ANÁLISIS.");
+ });
+
+ if(tg && tg.initData){
+  analyze();
+  timer=setInterval(analyze,60000);
+ }else{
+  noData("Abre la Mini App desde Telegram.");
+ }
+
+ document.addEventListener("visibilitychange",()=>{
+  if(!document.hidden && tg?.initData){
+   analyze();
+  }
+ });
+
 })();
 </script>
 </body>
