@@ -1,6 +1,7 @@
 import os
 import logging
 import threading
+import asyncio
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from telegram import Update
 from telegram.ext import Application, CommandHandler, ContextTypes
@@ -26,7 +27,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def conectar(update: Update, context: ContextTypes.DEFAULT_TYPE):
     global api
-    await update.message.reply_text("⏳ Conectando con camuflaje... (máximo 10 segundos)")
+    await update.message.reply_text("⏳ Conectando (limpio)...")
     
     email = os.getenv("EXNOVA_EMAIL")
     password = os.getenv("EXNOVA_PASSWORD")
@@ -38,21 +39,13 @@ async def conectar(update: Update, context: ContextTypes.DEFAULT_TYPE):
     try:
         api = IQ_Option(email, password)
         
-        # 1. Timeout CORREGIDO (sin el .api)
-        api.socket.set_timeout(10) 
-        
-        # 2. EL CAMUFLAJE: Fingimos ser Google Chrome
-        headers = {
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-            'Accept': 'application/json, text/plain, */*',
-            'Origin': 'https://iqoption.com',
-            'Referer': 'https://iqoption.com/'
-        }
-        
-        api.session.headers.update(headers)
-            
-        # 3. Intentamos conectar
-        check, reason = api.connect()
+        # Ejecutamos la conexión en un hilo separado para que no bloquee el bot
+        # y le damos máximo 15 segundos
+        loop = asyncio.get_event_loop()
+        check, reason = await asyncio.wait_for(
+            loop.run_in_executor(None, api.connect), 
+            timeout=15.0
+        )
         
         if check:
             saldo = api.get_balance()
@@ -60,6 +53,8 @@ async def conectar(update: Update, context: ContextTypes.DEFAULT_TYPE):
         else:
             await update.message.reply_text(f"❌ Error de conexión: {reason}")
             
+    except asyncio.TimeoutError:
+        await update.message.reply_text("❌ Error: La conexión tardó demasiado (Timeout de 15s). IQ Option bloqueó la IP de Render.")
     except Exception as e:
         await update.message.reply_text(f"❌ Error del sistema: {str(e)}")
 
