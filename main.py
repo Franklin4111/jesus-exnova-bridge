@@ -1,88 +1,389 @@
+
 import os
+import ssl
+import time
 import logging
 import threading
-import asyncio
-from http.server import BaseHTTPRequestHandler, HTTPServer
+
+import certifi
+
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
 from telegram import Update
-from telegram.ext import Application, CommandHandler, ContextTypes
-from iqoptionapi.api import IQOptionAPI
+from telegram.ext import (
+    Application,
+    CommandHandler,
+    ContextTypes
+)
 
-logging.basicConfig(format='%(asctime)s - %(name)s - %(levelname)s - %(message)s', level=logging.INFO)
+from exnovaapi.api import ExnovaAPI
+from exnovaapi.ws.client import WebsocketClient
+import exnovaapi.global_value as global_value
 
-api = None
 
-class DummyHandler(BaseHTTPRequestHandler):
-    def do_GET(self):
-        self.send_response(200)
-        self.end_headers()
-        self.wfile.write(b"Bot is running")
+# =====================================================
+# CONFIGURACION
+# =====================================================
 
-def run_dummy_server():
-    port = int(os.environ.get("PORT", 10000))
-    server = HTTPServer(('0.0.0.0', port), DummyHandler)
-    server.serve_forever()
+APP_NAME = "JESUS EXNOVA"
+APP_VERSION = "1.1.0-READONLY"
 
-async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.message.reply_text("🔥 Bot iniciado.\nEscribe /conectar para enlazar tu cuenta.")
+PORT = int(os.getenv("PORT", "10000"))
+CONNECT_TIMEOUT = 35
 
-async def conectar(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    global api
-    await update.message.reply_text("⏳ Conectando a Exnova... (máximo 15 segundos)")
-    
-    email = os.getenv("EXNOVA_EMAIL")
-    password = os.getenv("EXNOVA_PASSWORD")
-    
-    if not email or not password:
-        await update.message.reply_text("❌ Faltan las credenciales en Render.")
-        return
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s - %(levelname)s - %(message)s"
+)
+
+logger = logging.getLogger(APP_NAME)
+
+exnova_client = None
+connect_thread = None
+connect_event = threading.Event()
+connect_result = None
+
+state_lock = threading.Lock()
+
+
+# =====================================================
+# CONEXION EXNOVA CON TLS VERIFICADO
+# =====================================================
+
+class SecureExnovaAPI(ExnovaAPI):
+
+    def start_websocket(self):
+        global_value.check_websocket_if_connect = None
+        global_value.check_websocket_if_error = False
+        global_value.websocket_error_reason = None
+
+        self.websocket_client = WebsocketClient(self)
+
+        self.websocket_thread = threading.Thread(
+            target=self.websocket.run_forever,
+            kwargs={
+                "sslopt": {
+                    "cert_reqs": ssl.CERT_REQUIRED,
+                    "check_hostname": True,
+                    "ca_certs": certifi.where()
+                }
+            },
+            daemon=True
+        )
+
+        self.websocket_thread.start()
+
+        deadline = time.monotonic() + 15
+
+        while time.monotonic() < deadline:
+
+            if global_value.check_websocket_if_error:
+                return (
+                    False,
+                    str(global_value.websocket_error_reason)
+                )
+
+            if global_value.check_websocket_if_connect == 1:
+                return True, None
+
+            if global_value.check_websocket_if_connect == 0:
+                return False, "WebSocket cerrado."
+
+            time.sleep(0.1)
+
+        return False, "Tiempo agotado esperando el WebSocket."
+
+
+# =====================================================
+# PROCESO DE CONEXION
+# =====================================================
+
+def connect_worker(email, password):
+    global exnova_client
+    global connect_result
 
     try:
-        # Creamos la API
-        api = IQOptionAPI("ws.exnova.com", email, password)
-        
-        loop = asyncio.get_event_loop()
-        
-        # El truco: ejecutamos la conexión en un hilo. 
-        # Si la librería lanza el error de on_close, el hilo se cae, pero el bot sigue vivo.
-        # Al usar wait_for, esperamos el resultado o el timeout.
-        try:
-            check, reason = await asyncio.wait_for(
-                loop.run_in_executor(None, api.connect), 
-                timeout=15.0
-            )
-        except AttributeError as e:
-            # Si el error es por el on_close, lo ignoramos y seguimos
-            if "on_close" in str(e):
-                await update.message.reply_text("⚠️ Error interno de la librería (on_close). Intentando reconectar...")
-                # Aquí podrías intentar un segundo intento, pero por ahora avisamos.
-                return
-            else:
-                raise e
-        
-        if check:
-            saldo = api.get_balance()
-            await update.message.reply_text(f"✅ ¡CONECTADO A EXNOVA!\nSaldo actual: ${saldo}")
-        else:
-            await update.message.reply_text(f"❌ Error de conexión: {reason}")
-            
-    except asyncio.TimeoutError:
-        await update.message.reply_text("❌ Timeout: Exnova no respondió. La IP de Render puede estar bloqueada.")
-    except Exception as e:
-        await update.message.reply_text(f"❌ Error del sistema: {str(e)}")
+        logger.info("Iniciando conexion con Exnova.")
 
-def main():
-    token = os.getenv("TELEGRAM_TOKEN")
-    if not token:
-        print("Falta TELEGRAM_TOKEN")
+        api = SecureExnovaAPI(
+            "ws.trade.exnova.com",
+            email,
+            password
+        )
+
+        # Activar verificacion HTTPS.
+        api.session.verify = certifi.where()
+
+        status, reason = api.connect()
+
+        if status is True:
+            exnova_client = api
+
+            connect_result = {
+                "ok": True,
+                "message": "Sesion Exnova conectada."
+            }
+
+            logger.info("Conexion Exnova establecida.")
+
+        else:
+            connect_result = {
+                "ok": False,
+                "message": str(reason)[:300]
+            }
+
+            logger.warning("Exnova rechazo la conexion.")
+
+    except Exception as error:
+
+        logger.exception("Error conectando con Exnova.")
+
+        connect_result = {
+            "ok": False,
+            "message": str(error)[:300]
+        }
+
+    finally:
+        connect_event.set()
+
+
+# =====================================================
+# TELEGRAM: /START
+# =====================================================
+
+async def start(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE
+):
+
+    await update.message.reply_text(
+        "🔥 JESUS EXNOVA\n\n"
+        "Puente de conexion Exnova.\n"
+        "Modo: SOLO LECTURA.\n\n"
+        "Comandos disponibles:\n"
+        "/conectar - Conectar cuenta\n"
+        "/estado - Consultar conexion"
+    )
+
+
+# =====================================================
+# TELEGRAM: /CONECTAR
+# =====================================================
+
+async def conectar(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE
+):
+
+    global connect_thread
+    global connect_result
+
+    email = os.getenv("EXNOVA_EMAIL")
+    password = os.getenv("EXNOVA_PASSWORD")
+
+    if not email or not password:
+        await update.message.reply_text(
+            "❌ Faltan EXNOVA_EMAIL o EXNOVA_PASSWORD "
+            "en las variables de Render."
+        )
         return
 
-    application = Application.builder().token(token).build()
-    application.add_handler(CommandHandler("start", start))
-    application.add_handler(CommandHandler("conectar", conectar))
-    
-    print("✅ Bot escuchando en Telegram...")
-    application.run_polling(drop_pending_updates=True)
+    with state_lock:
 
-if __name__ == '__main__':
-    threading.Thread(target=run_dummy_server, daemon=True).start()
+        if exnova_client is not None:
+            if global_value.check_websocket_if_connect == 1:
+                await update.message.reply_text(
+                    "✅ Ya existe una sesion Exnova conectada."
+                )
+                return
+
+        if connect_thread is not None:
+            if connect_thread.is_alive():
+                await update.message.reply_text(
+                    "⏳ Hay un intento de conexion en curso. "
+                    "Espera a que termine."
+                )
+                return
+
+        connect_event.clear()
+        connect_result = None
+
+        connect_thread = threading.Thread(
+            target=connect_worker,
+            args=(email, password),
+            daemon=True
+        )
+
+        connect_thread.start()
+
+    await update.message.reply_text(
+        "⏳ Conectando con Exnova...\n"
+        "Esperando respuesta del servidor."
+    )
+
+    deadline = time.monotonic() + CONNECT_TIMEOUT
+
+    while not connect_event.is_set():
+        if time.monotonic() >= deadline:
+            await update.message.reply_text(
+                "⚠️ Exnova no termino la conexion dentro "
+                "del tiempo permitido.\n"
+                "No se confirma la sesion."
+            )
+            return
+
+        await __import__("asyncio").sleep(0.25)
+
+    result = connect_result
+
+    if result and result.get("ok"):
+
+        await update.message.reply_text(
+            "✅ CONEXION EXNOVA ESTABLECIDA\n\n"
+            "WebSocket: CONECTADO\n"
+            "Sesion: AUTENTICADA\n"
+            "Modo: SOLO LECTURA\n"
+            "Operaciones: DESACTIVADAS\n\n"
+            "Usa /estado para consultar."
+        )
+
+    else:
+
+        message = (
+            result.get("message", "Error desconocido")
+            if result else "No se recibio respuesta."
+        )
+
+        await update.message.reply_text(
+            "❌ NO SE PUDO CONFIRMAR LA CONEXION\n\n"
+            + message
+        )
+
+
+# =====================================================
+# TELEGRAM: /ESTADO
+# =====================================================
+
+async def estado(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE
+):
+
+    if (
+        exnova_client is not None
+        and global_value.check_websocket_if_connect == 1
+    ):
+
+        await update.message.reply_text(
+            "🟢 EXNOVA CONECTADO\n"
+            "WebSocket: ACTIVO\n"
+            "Modo: SOLO LECTURA\n"
+            "Operaciones: DESACTIVADAS"
+        )
+
+    else:
+
+        await update.message.reply_text(
+            "🔴 EXNOVA SIN CONEXION CONFIRMADA.\n"
+            "Usa /conectar para intentar conectar."
+        )
+
+
+# =====================================================
+# SERVIDOR HTTP PARA RENDER
+# =====================================================
+
+class HealthHandler(BaseHTTPRequestHandler):
+
+    def do_GET(self):
+
+        if self.path == "/health":
+
+            body = (
+                '{"ok":true,'
+                '"app":"JESUS EXNOVA",'
+                '"version":"1.1.0-READONLY",'
+                '"tradingEnabled":false}'
+            ).encode("utf-8")
+
+        else:
+
+            body = (
+                '{"app":"JESUS EXNOVA",'
+                '"status":"online",'
+                '"version":"1.1.0-READONLY"}'
+            ).encode("utf-8")
+
+        self.send_response(200)
+        self.send_header(
+            "Content-Type",
+            "application/json; charset=utf-8"
+        )
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, format, *args):
+        pass
+
+
+def run_server():
+
+    server = ThreadingHTTPServer(
+        ("0.0.0.0", PORT),
+        HealthHandler
+    )
+
+    logger.info("Servidor HTTP activo en puerto %s", PORT)
+
+    server.serve_forever()
+
+
+# =====================================================
+# INICIO PRINCIPAL
+# =====================================================
+
+def main():
+
+    token = os.getenv("TELEGRAM_TOKEN")
+
+    if not token:
+        logger.error("Falta TELEGRAM_TOKEN en Render.")
+        return
+
+    threading.Thread(
+        target=run_server,
+        daemon=True
+    ).start()
+
+    application = (
+        Application.builder()
+        .token(token)
+        .build()
+    )
+
+    application.add_handler(
+        CommandHandler("start", start)
+    )
+
+    application.add_handler(
+        CommandHandler("conectar", conectar)
+    )
+
+    application.add_handler(
+        CommandHandler("estado", estado)
+    )
+
+    logger.info(
+        "%s %s iniciado.",
+        APP_NAME,
+        APP_VERSION
+    )
+
+    application.run_polling(
+        drop_pending_updates=True
+    )
+
+
+if __name__ == "__main__":
     main()
