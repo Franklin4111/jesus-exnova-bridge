@@ -9,20 +9,26 @@ import time
 import ssl
 import threading
 import multiprocessing as mp
+from pathlib import Path
 from typing import Optional, Any
 from urllib.parse import parse_qsl
 from urllib.request import Request, urlopen
 
 import certifi
 from fastapi import FastAPI, Header, HTTPException, Query
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, FileResponse
 
-APP_VERSION = "0.6.0"
+APP_VERSION = "0.6.1"
 REFRESH_SECONDS = 60
 CANDLE_INTERVAL = 60
 CANDLE_COUNT = 100
 
-app = FastAPI(title="JESUS EXNOVA - TELEGRAM MINI APP", version=APP_VERSION)
+BASE_DIR = Path(__file__).resolve().parent
+
+app = FastAPI(
+    title="JESUS EXNOVA - TELEGRAM MINI APP",
+    version=APP_VERSION
+)
 
 BRIDGE_SECRET = os.getenv("BRIDGE_SECRET", "").strip()
 EXNOVA_EMAIL = os.getenv("EXNOVA_EMAIL", "").strip()
@@ -71,10 +77,13 @@ def validate_telegram_init_data(init_data: Optional[str]) -> dict:
             raise ValueError("Firma ausente.")
 
         auth_date = int(parsed.get("auth_date", "0"))
-
-        # Se acepta una autenticación reciente, no datos antiguos.
         now = int(time.time())
-        if auth_date <= 0 or auth_date > now + 30 or now - auth_date > 86400:
+
+        if (
+            auth_date <= 0
+            or auth_date > now + 30
+            or now - auth_date > 86400
+        ):
             raise ValueError("Autenticación caducada.")
 
         data_check_string = "\n".join(
@@ -106,7 +115,10 @@ def validate_telegram_init_data(init_data: Optional[str]) -> dict:
     except HTTPException:
         raise
     except Exception:
-        raise HTTPException(401, "Autenticación de Telegram no válida.")
+        raise HTTPException(
+            401,
+            "Autenticación de Telegram no válida."
+        )
 
 
 def require_telegram(
@@ -116,7 +128,7 @@ def require_telegram(
 
 
 # ---------------------------------------------------------
-# CONFIGURAR EL BOT Y SU BOTÓN MENÚ
+# CONFIGURAR BOTÓN MENÚ DE TELEGRAM
 # ---------------------------------------------------------
 
 def telegram_api(method: str, payload: dict) -> dict:
@@ -137,10 +149,16 @@ def telegram_api(method: str, payload: dict) -> dict:
         with urlopen(request, timeout=20) as response:
             result = json.loads(response.read().decode("utf-8"))
     except Exception:
-        raise HTTPException(502, "No se pudo contactar con Telegram.")
+        raise HTTPException(
+            502,
+            "No se pudo contactar con Telegram."
+        )
 
     if not result.get("ok"):
-        raise HTTPException(502, "Telegram rechazó la configuración.")
+        raise HTTPException(
+            502,
+            "Telegram rechazó la configuración."
+        )
 
     return result
 
@@ -247,7 +265,9 @@ def _worker(queue, email, password, asset, interval, count):
         connected, reason = client.connect()
 
         if not connected:
-            raise RuntimeError("No se pudo conectar: " + str(reason)[:200])
+            raise RuntimeError(
+                "No se pudo conectar: " + str(reason)[:200]
+            )
 
         client.change_balance("PRACTICE")
 
@@ -276,18 +296,27 @@ def _worker(queue, email, password, asset, interval, count):
 
             try:
                 result.append({
-                    "time": int(float(candle.get("from", candle.get("at")))),
+                    "time": int(
+                        float(candle.get("from", candle.get("at")))
+                    ),
                     "open": float(candle["open"]),
                     "close": float(candle["close"]),
-                    "high": float(candle.get("max", candle.get("high"))),
-                    "low": float(candle.get("min", candle.get("low"))),
+                    "high": float(
+                        candle.get("max", candle.get("high"))
+                    ),
+                    "low": float(
+                        candle.get("min", candle.get("low"))
+                    ),
                     "volume": candle.get("volume")
                 })
             except (TypeError, ValueError, KeyError):
                 continue
 
         unique = {c["time"]: c for c in result}
-        result = sorted(unique.values(), key=lambda x: x["time"])
+        result = sorted(
+            unique.values(),
+            key=lambda x: x["time"]
+        )
 
         if not result:
             raise RuntimeError("No hay velas válidas.")
@@ -323,7 +352,10 @@ def read_demo_candles(
 ) -> dict[str, Any]:
 
     if not EXNOVA_EMAIL or not EXNOVA_PASSWORD:
-        raise HTTPException(503, "Faltan credenciales de Exnova en Render.")
+        raise HTTPException(
+            503,
+            "Faltan credenciales de Exnova en Render."
+        )
 
     asset = asset.strip().upper()
 
@@ -336,8 +368,12 @@ def read_demo_candles(
     process = ctx.Process(
         target=_worker,
         args=(
-            queue, EXNOVA_EMAIL, EXNOVA_PASSWORD,
-            asset, interval, count
+            queue,
+            EXNOVA_EMAIL,
+            EXNOVA_PASSWORD,
+            asset,
+            interval,
+            count
         ),
         daemon=True
     )
@@ -350,7 +386,8 @@ def read_demo_candles(
         process.join(3)
         queue.close()
         raise HTTPException(
-            504, "Exnova tardó demasiado. SIN DATOS."
+            504,
+            "Exnova tardó demasiado. SIN DATOS."
         )
 
     try:
@@ -363,13 +400,16 @@ def read_demo_candles(
     if not isinstance(result, dict) or not result.get("ok"):
         detail = (
             result.get("detail", "Error leyendo Exnova.")
-            if isinstance(result, dict) else
-            "El conector no devolvió respuesta."
+            if isinstance(result, dict)
+            else "El conector no devolvió respuesta."
         )
         raise HTTPException(502, detail)
 
     if result.get("mode") != "PRACTICE":
-        raise HTTPException(403, "Cuenta DEMO no confirmada.")
+        raise HTTPException(
+            403,
+            "Cuenta DEMO no confirmada."
+        )
 
     return result
 
@@ -386,7 +426,10 @@ def ema(values: list[float], period: int) -> float:
     result = sum(values[:period]) / period
 
     for value in values[period:]:
-        result = value * multiplier + result * (1 - multiplier)
+        result = (
+            value * multiplier
+            + result * (1 - multiplier)
+        )
 
     return result
 
@@ -410,6 +453,7 @@ def rsi(values: list[float], period: int = 14) -> float:
         average_gain = (
             average_gain * (period - 1) + gains[i]
         ) / period
+
         average_loss = (
             average_loss * (period - 1) + losses[i]
         ) / period
@@ -433,7 +477,9 @@ def calculate_analysis(candles: list[dict]) -> dict[str, Any]:
         raise ValueError("No hay 55 velas cerradas.")
 
     latest = closed[-1]
-    age = now - (int(latest["time"]) + CANDLE_INTERVAL)
+    age = now - (
+        int(latest["time"]) + CANDLE_INTERVAL
+    )
 
     if age > CANDLE_INTERVAL * 2:
         raise ValueError("Velas atrasadas. SIN DATOS.")
@@ -446,9 +492,12 @@ def calculate_analysis(candles: list[dict]) -> dict[str, Any]:
     rsi14 = rsi(closes, 14)
 
     macd_values = []
+
     for i in range(26, len(closes) + 1):
         segment = closes[:i]
-        macd_values.append(ema(segment, 12) - ema(segment, 26))
+        macd_values.append(
+            ema(segment, 12) - ema(segment, 26)
+        )
 
     macd_line = macd_values[-1]
     macd_signal = ema(macd_values, 9)
@@ -479,10 +528,16 @@ def calculate_analysis(candles: list[dict]) -> dict[str, Any]:
 
     if bullish:
         signal = "COMPRA"
-        reason = "EMAs alineadas al alza, MACD confirma y RSI en rango."
+        reason = (
+            "EMAs alineadas al alza, MACD confirma "
+            "y RSI en rango."
+        )
     elif bearish:
         signal = "VENTA"
-        reason = "EMAs alineadas a la baja, MACD confirma y RSI en rango."
+        reason = (
+            "EMAs alineadas a la baja, MACD confirma "
+            "y RSI en rango."
+        )
 
     return {
         "signal": signal,
@@ -527,7 +582,9 @@ def health():
         "ok": True,
         "app": "JESUS EXNOVA",
         "version": APP_VERSION,
-        "credentialsConfigured": bool(EXNOVA_EMAIL and EXNOVA_PASSWORD),
+        "credentialsConfigured": bool(
+            EXNOVA_EMAIL and EXNOVA_PASSWORD
+        ),
         "bridgeSecretConfigured": bool(BRIDGE_SECRET),
         "telegramConfigured": bool(BOT_TOKEN),
         "webAppConfigured": bool(WEB_APP_URL),
@@ -538,10 +595,38 @@ def health():
     }
 
 
+# ---------------------------------------------------------
+# MINI APP: SERVIR INDEX.HTML
+# ---------------------------------------------------------
+
+@app.get("/app", response_class=HTMLResponse)
+def mini_app():
+    html_file = BASE_DIR / "index.html"
+
+    if not html_file.is_file():
+        raise HTTPException(
+            404,
+            "No se encontró index.html en la raíz del proyecto."
+        )
+
+    return FileResponse(
+        html_file,
+        media_type="text/html",
+        headers={"Cache-Control": "no-store"}
+    )
+
+
 @app.get("/markets")
-def markets(x_bridge_secret: Optional[str] = Header(default=None)):
+def markets(
+    x_bridge_secret: Optional[str] = Header(default=None)
+):
     require_secret(x_bridge_secret)
-    return {"ok": True, "markets": WATCHLIST, "count": len(WATCHLIST)}
+
+    return {
+        "ok": True,
+        "markets": WATCHLIST,
+        "count": len(WATCHLIST)
+    }
 
 
 @app.get("/app/markets")
@@ -549,6 +634,7 @@ def app_markets(
     x_telegram_init_data: Optional[str] = Header(default=None)
 ):
     require_telegram(x_telegram_init_data)
+
     return {
         "ok": True,
         "markets": WATCHLIST,
@@ -571,7 +657,10 @@ def get_analysis(asset: str) -> dict:
     try:
         analysis = calculate_analysis(data["candles"])
     except Exception as exc:
-        raise HTTPException(503, "SIN DATOS: " + str(exc)[:200])
+        raise HTTPException(
+            503,
+            "SIN DATOS: " + str(exc)[:200]
+        )
 
     return {
         "ok": True,
@@ -589,7 +678,11 @@ def get_analysis(asset: str) -> dict:
 
 @app.get("/candles")
 def candles(
-    asset: str = Query("EURUSD", min_length=3, max_length=12),
+    asset: str = Query(
+        "EURUSD",
+        min_length=3,
+        max_length=12
+    ),
     interval: int = Query(60, ge=60, le=3600),
     count: int = Query(100, ge=55, le=200),
     mode: str = Query("PRACTICE"),
@@ -598,14 +691,21 @@ def candles(
     require_secret(x_bridge_secret)
 
     if mode.strip().upper() != "PRACTICE":
-        raise HTTPException(403, "Solo DEMO / PRACTICE.")
+        raise HTTPException(
+            403,
+            "Solo DEMO / PRACTICE."
+        )
 
     return read_demo_candles(asset, interval, count)
 
 
 @app.get("/analyze")
 def analyze(
-    asset: str = Query("EURUSD", min_length=3, max_length=12),
+    asset: str = Query(
+        "EURUSD",
+        min_length=3,
+        max_length=12
+    ),
     x_bridge_secret: Optional[str] = Header(default=None)
 ):
     require_secret(x_bridge_secret)
@@ -614,7 +714,11 @@ def analyze(
 
 @app.get("/app/analyze")
 def app_analyze(
-    asset: str = Query("EURUSD", min_length=3, max_length=12),
+    asset: str = Query(
+        "EURUSD",
+        min_length=3,
+        max_length=12
+    ),
     x_telegram_init_data: Optional[str] = Header(default=None)
 ):
     require_telegram(x_telegram_init_data)
@@ -623,7 +727,6 @@ def app_analyze(
 
 # ---------------------------------------------------------
 # PÁGINA TEMPORAL DE DIAGNÓSTICO
-# La Mini App definitiva será index.html en el paso 2.
 # ---------------------------------------------------------
 
 @app.get("/test", response_class=HTMLResponse)
@@ -670,31 +773,54 @@ button{background:#7658ff;color:white;border:0;font-weight:bold}
 <section>
 <div id="status">ESPERANDO</div>
 <div id="signal">SIN DATOS</div>
-<div class="info" id="details">Introduce tu clave y pulsa iniciar.</div>
+<div class="info" id="details">
+Introduce tu clave y pulsa iniciar.
+</div>
 </section>
 </main>
 <script>
 let timer=null,busy=false;
+
 function noData(msg){
  document.getElementById("signal").textContent="SIN DATOS";
  document.getElementById("status").textContent="DATOS NO DISPONIBLES";
  document.getElementById("details").textContent=msg;
 }
+
 async function update(){
  if(busy)return;
+
  const secret=document.getElementById("secret").value.trim();
  const asset=document.getElementById("asset").value;
- if(!secret){noData("Introduce BRIDGE_SECRET.");return;}
- busy=true; noData("Consultando Exnova DEMO...");
+
+ if(!secret){
+  noData("Introduce BRIDGE_SECRET.");
+  return;
+ }
+
+ busy=true;
+ noData("Consultando Exnova DEMO...");
+
  try{
-  const r=await fetch("/analyze?asset="+encodeURIComponent(asset),{
-   cache:"no-store",headers:{"X-Bridge-Secret":secret}
-  });
+  const r=await fetch(
+   "/analyze?asset="+encodeURIComponent(asset),
+   {
+    cache:"no-store",
+    headers:{"X-Bridge-Secret":secret}
+   }
+  );
+
   const d=await r.json();
-  if(!r.ok||!d.ok)throw Error(d.detail||"Error de análisis.");
+
+  if(!r.ok||!d.ok){
+   throw Error(d.detail||"Error de análisis.");
+  }
+
   document.getElementById("signal").textContent=d.signal;
   document.getElementById("status").textContent="CONECTADO · DEMO";
+
   const i=d.indicators;
+
   document.getElementById("details").textContent=
    "Mercado: "+d.asset+
    " | Tendencia: "+d.trend+
@@ -705,12 +831,18 @@ async function update(){
    " | EMA50: "+i.ema50+
    " | MACD: "+i.macd+
    " | Motivo: "+d.reason;
- }catch(e){noData(e.message);}
- finally{busy=false;}
+
+ }catch(e){
+  noData(e.message);
+ }finally{
+  busy=false;
+ }
 }
+
 function start(){
  if(timer)clearInterval(timer);
- update();timer=setInterval(update,60000);
+ update();
+ timer=setInterval(update,60000);
 }
 </script>
 </body>
