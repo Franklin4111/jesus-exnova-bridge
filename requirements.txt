@@ -1,2 +1,2 @@
 python-telegram-bot==20.7
-iqoptionapi==4.9.1
+-e git+https://github.com/williansandi/iqoptionapi-2025-Atualizada-.git#egg=iqoptionapi
