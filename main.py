@@ -1,6 +1,3 @@
-# PRIMERO importamos el parche
-import patch_ws 
-
 import os
 import logging
 import threading
@@ -26,37 +23,40 @@ def run_dummy_server():
     server.serve_forever()
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.message.reply_text("🔥 Bot iniciado.\nEscribe /probar para conectar a Exnova.")
+    await update.message.reply_text("🔥 Bot iniciado.\nEscribe /conectar para enlazar tu cuenta.")
 
-async def probar(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.message.reply_text("🔍 Conectando a Exnova...")
+async def conectar(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    global api
+    await update.message.reply_text("⏳ Conectando a Exnova... (máximo 15 segundos)")
     
     email = os.getenv("EXNOVA_EMAIL")
     password = os.getenv("EXNOVA_PASSWORD")
     
     if not email or not password:
-        await update.message.reply_text("❌ Faltan las credenciales.")
+        await update.message.reply_text("❌ Faltan las credenciales en Render.")
         return
 
     try:
-        # Usamos la URL que sabemos que existe
+        # Iniciamos directo con la URL de Exnova
         api = IQOptionAPI("ws.exnova.com", email, password)
+        
         loop = asyncio.get_event_loop()
         
-        # 20 segundos de margen para que conecte
+        # Le damos 15 segundos para conectar
         check, reason = await asyncio.wait_for(
             loop.run_in_executor(None, api.connect), 
-            timeout=20.0
+            timeout=15.0
         )
         
         if check:
+            # Si entra, pedimos el saldo
             saldo = api.get_balance()
             await update.message.reply_text(f"✅ ¡CONECTADO A EXNOVA!\nSaldo actual: ${saldo}")
         else:
             await update.message.reply_text(f"❌ Error de conexión: {reason}")
             
     except asyncio.TimeoutError:
-        await update.message.reply_text("❌ Timeout: Exnova no respondió.")
+        await update.message.reply_text("❌ Timeout: Exnova no respondió. La IP de Render puede estar bloqueada.")
     except Exception as e:
         await update.message.reply_text(f"❌ Error del sistema: {str(e)}")
 
@@ -68,7 +68,7 @@ def main():
 
     application = Application.builder().token(token).build()
     application.add_handler(CommandHandler("start", start))
-    application.add_handler(CommandHandler("probar", probar))
+    application.add_handler(CommandHandler("conectar", conectar))
     
     print("✅ Bot escuchando en Telegram...")
     application.run_polling(drop_pending_updates=True)
