@@ -9,20 +9,23 @@ import certifi
 from fastapi import FastAPI, Header, HTTPException, Query
 from fastapi.responses import HTMLResponse, FileResponse
 
-APP_VERSION = "1.0.0-readonly"
+APP_VERSION = "1.0.0-practice"
 BASE = Path(__file__).resolve().parent
 EMAIL = os.getenv("EXNOVA_EMAIL", "").strip()
 PASSWORD = os.getenv("EXNOVA_PASSWORD", "")
 SECRET = os.getenv("BRIDGE_SECRET", "").strip()
 BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
 WEB_APP_URL = os.getenv("WEB_APP_URL", "").strip()
-TIMEOUT = max(25, min(int(os.getenv("WORKER_TIMEOUT_SECONDS", "55")), 100))
+
+# Tiempos ajustados: 45 segundos máximo para el worker (antes 55)
+# Así le damos 20 segundos de margen a la Mini App para recibir la respuesta
+TIMEOUT = max(20, min(int(os.getenv("WORKER_TIMEOUT_SECONDS", "45")), 90))
 CANDLE_SECONDS = 60
 FRESH_LIMIT = 120
 WATCHLIST = ["EURUSD","GBPUSD","USDJPY","USDCHF","AUDUSD","USDCAD",
              "NZDUSD","EURJPY","GBPJPY","EURGBP","EURCHF","AUDCAD"]
 
-app = FastAPI(title="JESUS EXNOVA - READ ONLY", version=APP_VERSION)
+app = FastAPI(title="JESUS EXNOVA - PRACTICE READ ONLY", version=APP_VERSION)
 
 def require_secret(value: Optional[str]):
     if not SECRET:
@@ -116,18 +119,20 @@ def _exnova_worker(queue, asset: str, interval: int, count: int):
 
         api_module.ExnovaAPI.start_websocket = secure_start
 
-        client = Exnova(EMAIL, PASSWORD, active_account_type="REAL")
+        # CORRECCIÓN: Cambiado a PRACTICE (Demo)
+        client = Exnova(EMAIL, PASSWORD, active_account_type="PRACTICE")
         connected, reason = client.connect()
         if not connected:
             raise RuntimeError("Exnova no permitió iniciar sesión: "+str(reason)[:180])
         diag["login"] = True
         diag["websocket"] = bool(client.check_connect())
 
-        client.change_balance("REAL")
+        # CORRECCIÓN: Cambiado a PRACTICE (Demo)
+        client.change_balance("PRACTICE")
         mode = str(client.get_balance_mode()).upper()
         diag["accountMode"] = mode
-        if mode != "REAL":
-            raise RuntimeError("No se pudo confirmar el modo REAL.")
+        if mode != "PRACTICE":
+            raise RuntimeError("No se pudo confirmar el modo PRACTICE.")
 
         client.update_ACTIVES_OPCODE()
         active_map = getattr(constants, "ACTIVES", {})
@@ -174,6 +179,7 @@ def _exnova_worker(queue, asset: str, interval: int, count: int):
         queue.put({"ok":False,"detail":str(exc)[:250],"diagnostics":diag})
 
     finally:
+        # CORRECCIÓN: Cierre más seguro del socket
         if client is not None:
             try:
                 client.api.close()
@@ -199,9 +205,9 @@ def fetch_candles(asset: str, interval=60, count=100):
 
     if p.is_alive():
         p.terminate()
-        p.join(3)
+        p.join(2) # Tiempo de gracia para cerrar
         q.close()
-        raise HTTPException(504, "Tiempo agotado consultando Exnova. No se generan señales.")
+        raise HTTPException(504, "Tiempo agotado consultando Exnova. Intenta de nuevo.")
 
     try:
         result = q.get(timeout=2)
@@ -214,8 +220,8 @@ def fetch_candles(asset: str, interval=60, count=100):
         detail = result.get("detail","El conector terminó sin respuesta.") if isinstance(result,dict) else "El conector terminó sin respuesta."
         raise HTTPException(502, detail)
 
-    if result.get("mode") != "REAL":
-        raise HTTPException(403, "La cuenta REAL no quedó confirmada.")
+    if result.get("mode") != "PRACTICE":
+        raise HTTPException(403, "La cuenta PRACTICE no quedó confirmada.")
 
     return result
 
@@ -290,7 +296,6 @@ def analyze_candles(candles, now=None):
             "lastCandleTime":int(last["time"]),"candleAgeSeconds":age,
             "closedCandles":len(closed)}
 
-# FALLA 1 CORREGIDA
 def get_result(asset):
     result = fetch_candles(asset)
     diag = result["diagnostics"]
@@ -312,8 +317,8 @@ def get_result(asset):
         "version": APP_VERSION,
         "asset": asset,
         "source": "Exnova community connector",
-        "mode": "REAL",
-        "accountMode": "REAL_READ_ONLY",
+        "mode": "PRACTICE", # CORRECCIÓN
+        "accountMode": "PRACTICE_READ_ONLY", # CORRECCIÓN
         "tradingEnabled": False,
         "updatedAt": int(time.time()),
         "diagnostics": diag,
@@ -325,7 +330,7 @@ def root():
     return {"app":"JESUS EXNOVA","status":"online","version":APP_VERSION,
             "credentialsConfigured":bool(EMAIL and PASSWORD),
             "telegramConfigured":bool(BOT_TOKEN),
-            "accountMode":"REAL_READ_ONLY","tradingEnabled":False}
+            "accountMode":"PRACTICE_READ_ONLY","tradingEnabled":False}
 
 @app.get("/health")
 def health():
@@ -333,7 +338,7 @@ def health():
             "credentialsConfigured":bool(EMAIL and PASSWORD),
             "bridgeSecretConfigured":bool(SECRET),
             "telegramConfigured":bool(BOT_TOKEN),
-            "accountMode":"REAL_READ_ONLY","tradingEnabled":False,
+            "accountMode":"PRACTICE_READ_ONLY","tradingEnabled":False,
             "tlsVerification":"enabled"}
 
 @app.get("/app", response_class=HTMLResponse)
