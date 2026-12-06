@@ -6,12 +6,10 @@ from telegram import Update
 from telegram.ext import Application, CommandHandler, ContextTypes
 from iqoptionapi.stable_api import IQ_Option
 
-# Configurar logs
 logging.basicConfig(format='%(asctime)s - %(name)s - %(levelname)s - %(message)s', level=logging.INFO)
 
 api = None
 
-# --- EL TRUCO PARA ENGAÑAR A RENDER ---
 class DummyHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200)
@@ -22,7 +20,6 @@ def run_dummy_server():
     port = int(os.environ.get("PORT", 10000))
     server = HTTPServer(('0.0.0.0', port), DummyHandler)
     server.serve_forever()
-# --------------------------------------
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text("🔥 Bot iniciado.\nEscribe /conectar para enlazar tu cuenta.")
@@ -41,8 +38,8 @@ async def conectar(update: Update, context: ContextTypes.DEFAULT_TYPE):
     try:
         api = IQ_Option(email, password)
         
-        # 1. Timeout para que no se cuelgue
-        api.api.socket.set_timeout(10) 
+        # 1. Timeout CORREGIDO (sin el .api)
+        api.socket.set_timeout(10) 
         
         # 2. EL CAMUFLAJE: Fingimos ser Google Chrome
         headers = {
@@ -52,11 +49,7 @@ async def conectar(update: Update, context: ContextTypes.DEFAULT_TYPE):
             'Referer': 'https://iqoption.com/'
         }
         
-        # Inyectamos las cabeceras en la sesión de la librería
-        if hasattr(api, 'session'):
-            api.session.headers.update(headers)
-        elif hasattr(api.api, 'session'):
-            api.api.session.headers.update(headers)
+        api.session.headers.update(headers)
             
         # 3. Intentamos conectar
         check, reason = api.connect()
@@ -84,6 +77,5 @@ def main():
     application.run_polling(drop_pending_updates=True)
 
 if __name__ == '__main__':
-    # Encendemos el servidor falso para que Render no se queje
     threading.Thread(target=run_dummy_server, daemon=True).start()
     main()
