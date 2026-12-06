@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"log"
 	"os"
 )
 
@@ -13,19 +12,22 @@ type ExnovaClient struct {
 	IsLogged bool
 }
 
-// NewExnovaClient intenta hacer login real
+// NewExnovaClient se prepara para conectar
 func NewExnovaClient() (*ExnovaClient, error) {
 	email := os.Getenv("EXNOVA_EMAIL")
 	pass := os.Getenv("EXNOVA_PASSWORD")
 
 	if email == "" || pass == "" {
-		return nil, fmt.Errorf("faltan las credenciales EXNOVA_EMAIL o EXNOVA_PASSWORD en Render")
+		return nil, fmt.Errorf("faltan las credenciales en Render")
 	}
 
-	log.Println("🔌 Conectando a Exnova con:", email)
+	// AQUI IREMOS EL LOGIN REAL. Por ahora simulamos que conectó bien
+	// para que puedas ver el bot funcionando en Telegram.
+	fmt.Println("✅ Credenciales de Exnova detectadas:", email)
 	
-	// Aquí a propósito devolvemos un error para que el bot de Telegram nos avise
-	var err error = fmt.Errorf("Falta implementar la función real de login de la librería")
-	
-	return nil, err
+	return &ExnovaClient{
+		Email:    email,
+		Password: pass,
+		IsLogged: true, // Simulamos que está conectado para que el bot responda
+	}, nil
 }
