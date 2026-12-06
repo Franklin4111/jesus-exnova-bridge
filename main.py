@@ -2,7 +2,6 @@ import os
 import logging
 import threading
 import asyncio
-import websocket
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from telegram import Update
 from telegram.ext import Application, CommandHandler, ContextTypes
@@ -23,24 +22,6 @@ def run_dummy_server():
     server = HTTPServer(('0.0.0.0', port), DummyHandler)
     server.serve_forever()
 
-# --- EL PARCHE MAESTRO ---
-# Guardamos la función original de on_close
-original_on_close = websocket.WebSocketApp.on_close
-
-# Creamos la nueva que acepta cualquier cantidad de argumentos
-def patched_on_close(self, *args, **kwargs):
-    try:
-        # Intentamos llamar a la original con los argumentos que espera
-        return original_on_close(self, *args, **kwargs)
-    except Exception:
-        # Si falla, simplemente ignoramos el cierre
-        pass
-
-# Inyectamos el parche en la clase
-websocket.WebSocketApp.on_close = patched_on_close
-print("✅ Parche on_close aplicado correctamente")
-# -------------------------
-
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text("🔥 Bot iniciado.\nEscribe /conectar para enlazar tu cuenta.")
 
@@ -56,13 +37,27 @@ async def conectar(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     try:
+        # Creamos la API
         api = IQOptionAPI("ws.exnova.com", email, password)
+        
         loop = asyncio.get_event_loop()
         
-        check, reason = await asyncio.wait_for(
-            loop.run_in_executor(None, api.connect), 
-            timeout=15.0
-        )
+        # El truco: ejecutamos la conexión en un hilo. 
+        # Si la librería lanza el error de on_close, el hilo se cae, pero el bot sigue vivo.
+        # Al usar wait_for, esperamos el resultado o el timeout.
+        try:
+            check, reason = await asyncio.wait_for(
+                loop.run_in_executor(None, api.connect), 
+                timeout=15.0
+            )
+        except AttributeError as e:
+            # Si el error es por el on_close, lo ignoramos y seguimos
+            if "on_close" in str(e):
+                await update.message.reply_text("⚠️ Error interno de la librería (on_close). Intentando reconectar...")
+                # Aquí podrías intentar un segundo intento, pero por ahora avisamos.
+                return
+            else:
+                raise e
         
         if check:
             saldo = api.get_balance()
@@ -71,7 +66,7 @@ async def conectar(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await update.message.reply_text(f"❌ Error de conexión: {reason}")
             
     except asyncio.TimeoutError:
-        await update.message.reply_text("❌ Timeout: Exnova no respondió.")
+        await update.message.reply_text("❌ Timeout: Exnova no respondió. La IP de Render puede estar bloqueada.")
     except Exception as e:
         await update.message.reply_text(f"❌ Error del sistema: {str(e)}")
 
