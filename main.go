@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"log"
 	"os"
 	"time"
@@ -11,10 +10,10 @@ import (
 )
 
 func main() {
-	// 1. Obtener el token de Telegram desde las variables de entorno
+	// 1. Obtener el token
 	botToken := os.Getenv("TELEGRAM_TOKEN")
 	if botToken == "" {
-		log.Fatal("Falta la variable TELEGRAM_TOKEN")
+		log.Fatal("Falta TELEGRAM_TOKEN")
 	}
 
 	// 2. Crear el bot
@@ -23,10 +22,16 @@ func main() {
 		log.Fatal("Error al crear el bot: ", err)
 	}
 
-	// 3. Obtener actualizaciones (mensajes de Telegram)
-	updates, _ := bot.UpdatesViaLongPolling(nil)
+	// 3. Inicializar Exnova (usará las variables de entorno de Render)
+	exnova, err := NewExnovaClient()
+	if err != nil {
+		log.Println("⚠️ Advertencia: No se pudo conectar a Exnova:", err)
+	} else {
+		log.Println("✅ Exnova conectado (simulado)")
+	}
 
-	// 4. Crear el manejador de comandos
+	// 4. Configurar actualizaciones
+	updates, _ := bot.UpdatesViaLongPolling(nil)
 	bh, _ := th.NewBotHandler(bot, updates)
 	defer bh.Stop()
 
@@ -35,24 +40,31 @@ func main() {
 		chatID := update.Message.Chat.ID
 		bot.SendMessage(&telego.SendMessageParams{
 			ChatID: telego.ChatID{ID: chatID},
-			Text:   "🔥 ¡Bot de Exnova listo, Bro! Escribe /operar para empezar.",
+			Text:   "🔥 Bot Exnova listo. Usa /operar para probar la conexión.",
 		})
 	}, th.CommandEqual("start"))
 
-	// 6. Comando /operar (por ahora solo responde, luego conectaremos Exnova)
+	// 6. Comando /operar
 	bh.Handle(func(bot *telego.Bot, update telego.Update) {
 		chatID := update.Message.Chat.ID
-		bot.SendMessage(&telego.SendMessageParams{
-			ChatID: telego.ChatID{ID: chatID},
-			Text:   "⏳ Conectando a Exnova... (esto lo programamos después)",
-		})
+		
+		if exnova != nil && exnova.IsLogged {
+			bot.SendMessage(&telego.SendMessageParams{
+				ChatID: telego.ChatID{ID: chatID},
+				Text:   "✅ Cuenta conectada. ¡Listo para operar!",
+			})
+		} else {
+			bot.SendMessage(&telego.SendMessageParams{
+				ChatID: telego.ChatID{ID: chatID},
+				Text:   "❌ Error: No estás conectado a Exnova. Revisa las credenciales en Render o la lógica de login.",
+			})
+		}
 	}, th.CommandEqual("operar"))
 
-	// 7. Iniciar el bot
-	log.Println("✅ Bot iniciado y escuchando...")
+	// 7. Iniciar
+	log.Println("✅ Bot escuchando en Telegram...")
 	bh.Start()
 	
-	// Mantener vivo el proceso
 	for {
 		time.Sleep(time.Second)
 	}
