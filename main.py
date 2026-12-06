@@ -37,12 +37,8 @@ async def conectar(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     try:
-        # --- EL TRUCO: Le pasamos la URL de Exnova directamente ---
-        # (La librería por defecto usa "iqoption.com", aquí le decimos que use Exnova)
+        # Le pasamos la URL de Exnova directamente
         api = IQOptionAPI("ws.exnova.com", email, password)
-        
-        # Le ponemos timeout a la conexión para que no se cuelgue
-        api.socket.set_timeout(10)
         
         loop = asyncio.get_event_loop()
         
@@ -53,14 +49,14 @@ async def conectar(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         
         if check:
-            # Si conectó, pedimos el saldo
+            # Si conectó, pedimos el saldo de la cuenta demo
             saldo = api.get_balance()
             await update.message.reply_text(f"✅ ¡Conectado con éxito a Exnova!\nSaldo actual: ${saldo}")
         else:
             await update.message.reply_text(f"❌ Error de conexión: {reason}")
             
     except asyncio.TimeoutError:
-        await update.message.reply_text("❌ Timeout: Exnova no respondió. La IP de Render puede estar bloqueada.")
+        await update.message.reply_text("❌ Timeout: Exnova no respondió. La IP de Render puede estar bloqueada o la URL es incorrecta.")
     except Exception as e:
         await update.message.reply_text(f"❌ Error del sistema: {str(e)}")
 
