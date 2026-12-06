@@ -24,47 +24,61 @@ def run_dummy_server():
     server.serve_forever()
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.message.reply_text("🔥 Bot iniciado.\nEscribe /conectar para enlazar tu cuenta de Exnova.")
+    await update.message.reply_text("🔥 Bot iniciado.\nEscribe /conectar para enlazar tu cuenta.")
 
-async def conectar(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    global api
-    await update.message.reply_text("⏳ Conectando a Exnova con parche... (máximo 15 segundos)")
+async def probar(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text("🔍 Probando URLs de servidores...")
     
     email = os.getenv("EXNOVA_EMAIL")
     password = os.getenv("EXNOVA_PASSWORD")
     
     if not email or not password:
-        await update.message.reply_text("❌ Faltan las credenciales en Render.")
+        await update.message.reply_text("❌ Faltan las credenciales.")
         return
 
-    try:
-        # --- EL PARCHE PARA EL ERROR on_close ---
-        # Sobrescribimos la función para que acepte los argumentos extra que manda Exnova
-        def parche_on_close(self, *args, **kwargs):
-            pass # No hace nada, solo evita que el bot explote
-        
-        websocket.WebSocketApp.on_close = parche_on_close
-        # ---------------------------------------
+    # Parche para que no explote
+    def parche_on_close(self, *args, **kwargs):
+        pass
+    websocket.WebSocketApp.on_close = parche_on_close
 
-        api = IQOptionAPI("ws.exnova.com", email, password)
-        
-        loop = asyncio.get_event_loop()
-        
-        check, reason = await asyncio.wait_for(
-            loop.run_in_executor(None, api.connect), 
-            timeout=15.0
-        )
-        
-        if check:
-            saldo = api.get_balance()
-            await update.message.reply_text(f"✅ ¡Conectado con éxito a Exnova!\nSaldo actual: ${saldo}")
-        else:
-            await update.message.reply_text(f"❌ Error de conexión: {reason}")
+    urls = [
+        "iqoption.com",
+        "ws.iqoption.com",
+        "eu.iqoption.com",
+        "ws.eu.iqoption.com",
+        "exnova.com",
+        "ws.exnova.com",
+        "api.exnova.com"
+    ]
+
+    for url in urls:
+        try:
+            await update.message.reply_text(f"Probando: {url}...")
+            api = IQOptionAPI(url, email, password)
+            loop = asyncio.get_event_loop()
             
-    except asyncio.TimeoutError:
-        await update.message.reply_text("❌ Timeout: Exnova no respondió a tiempo.")
-    except Exception as e:
-        await update.message.reply_text(f"❌ Error del sistema: {str(e)}")
+            # Intentamos conectar rápido (5 segundos)
+            check, reason = await asyncio.wait_for(
+                loop.run_in_executor(None, api.connect), 
+                timeout=5.0
+            )
+            
+            if check:
+                await update.message.reply_text(f"✅ ¡ÉXITO! Conectado usando: {url}")
+                return # Si funciona, paramos
+            else:
+                await update.message.reply_text(f"❌ Falló {url}: {reason}")
+                
+        except asyncio.TimeoutError:
+            await update.message.reply_text(f"⏳ Timeout en {url}")
+        except Exception as e:
+            await update.message.reply_text(f"❌ Error en {url}: {str(e)[:50]}...")
+            
+    await update.message.reply_text("🏁 Prueba terminada. Ninguna URL funcionó.")
+
+# Mantenemos el comando conectar por si acaso
+async def conectar(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text("Usa /probar para buscar el servidor correcto primero.")
 
 def main():
     token = os.getenv("TELEGRAM_TOKEN")
@@ -74,6 +88,7 @@ def main():
 
     application = Application.builder().token(token).build()
     application.add_handler(CommandHandler("start", start))
+    application.add_handler(CommandHandler("probar", probar))
     application.add_handler(CommandHandler("conectar", conectar))
     
     print("✅ Bot escuchando en Telegram...")
