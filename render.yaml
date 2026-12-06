@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: jesus-exnova-readonly
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.9
+      - key: EXNOVA_EMAIL
+        sync: false
+      - key: EXNOVA_PASSWORD
+        sync: false
+      - key: BRIDGE_SECRET
+        generateValue: true
+      - key: BOT_TOKEN
+        sync: false
+      - key: WEB_APP_URL
+        sync: false
+      - key: WORKER_TIMEOUT_SECONDS
+        value: 55
