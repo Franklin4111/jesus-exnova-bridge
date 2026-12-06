@@ -8,11 +8,10 @@ from iqoptionapi.stable_api import IQ_Option
 
 # Configurar logs
 logging.basicConfig(format='%(asctime)s - %(name)s - %(levelname)s - %(message)s', level=logging.INFO)
-logger = logging.getLogger(__name__)
 
 api = None
 
-# --- EL TRUCO: PÁGINA FALSA PARA ENGAÑAR A RENDER ---
+# --- EL TRUCO PARA ENGAÑAR A RENDER ---
 class DummyHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200)
@@ -20,11 +19,10 @@ class DummyHandler(BaseHTTPRequestHandler):
         self.wfile.write(b"Bot is running")
 
 def run_dummy_server():
-    # Render asigna un puerto automáticamente, si no, usa el 10000
     port = int(os.environ.get("PORT", 10000))
     server = HTTPServer(('0.0.0.0', port), DummyHandler)
     server.serve_forever()
-# ----------------------------------------------------
+# --------------------------------------
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text("🔥 Bot real iniciado.\nEscribe /conectar para enlazar tu cuenta de Exnova.")
@@ -41,11 +39,10 @@ async def conectar(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     try:
+        # Creamos el objeto
         api = IQ_Option(email, password)
         
-        # FORZAMOS LA CONEXIÓN A EXNOVA
-        api.api.host = "wss://ws.exnova.com" 
-        
+        # Intentamos conectar directo (ya sin el api.api.host que daba error)
         check, reason = api.connect()
         
         if check:
@@ -71,6 +68,6 @@ def main():
     application.run_polling(drop_pending_updates=True)
 
 if __name__ == '__main__':
-    # Encendemos la página falsa en un hilo para que Render no chille
+    # Encendemos el servidor falso en un hilo para que Render no chille
     threading.Thread(target=run_dummy_server, daemon=True).start()
     main()
