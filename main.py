@@ -1,29 +1,3 @@
-import os
-import logging
-import threading
-from http.server import BaseHTTPRequestHandler, HTTPServer
-from telegram import Update
-from telegram.ext import Application, CommandHandler, ContextTypes
-from iqoptionapi.stable_api import IQ_Option
-
-logging.basicConfig(format='%(asctime)s - %(name)s - %(levelname)s - %(message)s', level=logging.INFO)
-
-api = None
-
-class DummyHandler(BaseHTTPRequestHandler):
-    def do_GET(self):
-        self.send_response(200)
-        self.end_headers()
-        self.wfile.write(b"Bot is running")
-
-def run_dummy_server():
-    port = int(os.environ.get("PORT", 10000))
-    server = HTTPServer(('0.0.0.0', port), DummyHandler)
-    server.serve_forever()
-
-async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.message.reply_text("🔥 Bot iniciado.\nEscribe /conectar para enlazar tu cuenta.")
-
 async def conectar(update: Update, context: ContextTypes.DEFAULT_TYPE):
     global api
     await update.message.reply_text("⏳ Conectando a IQ Option... (espera)")
@@ -37,30 +11,17 @@ async def conectar(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     try:
         api = IQ_Option(email, password)
+        
+        # FORZAMOS UN TIMEOUT PARA QUE NO SE QUEDE COLGADO
+        api.api.socket.set_timeout(10) 
+        
         check, reason = api.connect()
         
         if check:
             saldo = api.get_balance()
-            await update.message.reply_text(f"✅ ¡Conectado con éxito a IQ Option!\nSaldo actual: ${saldo}")
+            await update.message.reply_text(f"✅ ¡Conectado con éxito!\nSaldo actual: ${saldo}")
         else:
             await update.message.reply_text(f"❌ Error de conexión: {reason}")
             
     except Exception as e:
         await update.message.reply_text(f"❌ Error del sistema: {str(e)}")
-
-def main():
-    token = os.getenv("TELEGRAM_TOKEN")
-    if not token:
-        print("Falta TELEGRAM_TOKEN")
-        return
-
-    application = Application.builder().token(token).build()
-    application.add_handler(CommandHandler("start", start))
-    application.add_handler(CommandHandler("conectar", conectar))
-    
-    print("✅ Bot escuchando en Telegram...")
-    application.run_polling(drop_pending_updates=True)
-
-if __name__ == '__main__':
-    threading.Thread(target=run_dummy_server, daemon=True).start()
-    main()
