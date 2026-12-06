@@ -5,7 +5,7 @@ import asyncio
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from telegram import Update
 from telegram.ext import Application, CommandHandler, ContextTypes
-from iqoptionapi.stable_api import IQ_Option
+from iqoptionapi.api import IQOptionAPI
 
 logging.basicConfig(format='%(asctime)s - %(name)s - %(levelname)s - %(message)s', level=logging.INFO)
 
@@ -23,11 +23,11 @@ def run_dummy_server():
     server.serve_forever()
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.message.reply_text("🔥 Bot iniciado.\nEscribe /conectar para enlazar tu cuenta.")
+    await update.message.reply_text("🔥 Bot iniciado.\nEscribe /conectar para enlazar tu cuenta de Exnova.")
 
 async def conectar(update: Update, context: ContextTypes.DEFAULT_TYPE):
     global api
-    await update.message.reply_text("⏳ Conectando (limpio)...")
+    await update.message.reply_text("⏳ Conectando a Exnova... (máximo 15 segundos)")
     
     email = os.getenv("EXNOVA_EMAIL")
     password = os.getenv("EXNOVA_PASSWORD")
@@ -37,24 +37,30 @@ async def conectar(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     try:
-        api = IQ_Option(email, password)
+        # --- EL TRUCO: Le pasamos la URL de Exnova directamente ---
+        # (La librería por defecto usa "iqoption.com", aquí le decimos que use Exnova)
+        api = IQOptionAPI("ws.exnova.com", email, password)
         
-        # Ejecutamos la conexión en un hilo separado para que no bloquee el bot
-        # y le damos máximo 15 segundos
+        # Le ponemos timeout a la conexión para que no se cuelgue
+        api.socket.set_timeout(10)
+        
         loop = asyncio.get_event_loop()
+        
+        # Ejecutamos la conexión y esperamos máximo 15 seg
         check, reason = await asyncio.wait_for(
             loop.run_in_executor(None, api.connect), 
             timeout=15.0
         )
         
         if check:
+            # Si conectó, pedimos el saldo
             saldo = api.get_balance()
-            await update.message.reply_text(f"✅ ¡Conectado con éxito!\nSaldo actual: ${saldo}")
+            await update.message.reply_text(f"✅ ¡Conectado con éxito a Exnova!\nSaldo actual: ${saldo}")
         else:
             await update.message.reply_text(f"❌ Error de conexión: {reason}")
             
     except asyncio.TimeoutError:
-        await update.message.reply_text("❌ Error: La conexión tardó demasiado (Timeout de 15s). IQ Option bloqueó la IP de Render.")
+        await update.message.reply_text("❌ Timeout: Exnova no respondió. La IP de Render puede estar bloqueada.")
     except Exception as e:
         await update.message.reply_text(f"❌ Error del sistema: {str(e)}")
 
