@@ -85,9 +85,11 @@ def _exnova_worker(queue, asset: str, interval: int, count: int):
         from exnovaapi.ws.client import WebsocketClient
 
         original_init = api_module.ExnovaAPI.__init__
+
         def secure_init(self, *args, **kwargs):
             original_init(self, *args, **kwargs)
             self.session.verify = certifi.where()
+
         api_module.ExnovaAPI.__init__ = secure_init
 
         def secure_start(api):
@@ -111,6 +113,7 @@ def _exnova_worker(queue, asset: str, interval: int, count: int):
                     return False, "WebSocket desconectado."
                 time.sleep(.05)
             return False, "Tiempo agotado esperando WebSocket."
+
         api_module.ExnovaAPI.start_websocket = secure_start
 
         client = Exnova(EMAIL, PASSWORD, active_account_type="REAL")
@@ -139,104 +142,147 @@ def _exnova_worker(queue, asset: str, interval: int, count: int):
             diag["clockSource"] = "LOCAL_FALLBACK"
         diag["serverTime"] = server_time
 
-        # La llamada histórica oficial dentro del wrapper puede esperar indefinidamente;
-        # este worker se ejecuta en proceso aislado y el padre lo corta por timeout.
         candles = client.get_candles(asset, interval, count, int(time.time()))
         if not isinstance(candles, list) or not candles:
             raise RuntimeError("Exnova no devolvió velas.")
+
         clean = []
         for c in candles:
-            if not isinstance(c, dict): 
+            if not isinstance(c, dict):
                 continue
             try:
                 t = int(float(c.get("from", c.get("at"))))
-                o = float(c["open"]); cl = float(c["close"])
+                o = float(c["open"])
+                cl = float(c["close"])
                 hi = float(c.get("max", c.get("high")))
                 lo = float(c.get("min", c.get("low")))
                 clean.append({"time":t,"open":o,"close":cl,"high":hi,"low":lo,
                               "volume":c.get("volume")})
             except (TypeError, ValueError, KeyError):
                 continue
+
         clean = sorted({c["time"]:c for c in clean}.values(), key=lambda x:x["time"])
         if not clean:
             raise RuntimeError("Exnova respondió con velas no válidas.")
+
         age = server_time - (clean[-1]["time"] + interval)
         diag.update(receivedCandles=len(clean), lastCandleTime=clean[-1]["time"],
                     lastCandleAgeSeconds=age)
         queue.put({"ok":True,"mode":mode,"asset":asset,"candles":clean,"diagnostics":diag})
+
     except Exception as exc:
         queue.put({"ok":False,"detail":str(exc)[:250],"diagnostics":diag})
+
     finally:
         if client is not None:
-            try: client.api.close()
-            except Exception: pass
+            try:
+                client.api.close()
+            except Exception:
+                pass
 
 def fetch_candles(asset: str, interval=60, count=100):
     if not EMAIL or not PASSWORD:
         raise HTTPException(503, "Configura EXNOVA_EMAIL y EXNOVA_PASSWORD en Render.")
+
     asset = asset.upper().strip()
     if asset not in WATCHLIST:
         raise HTTPException(400, "Activo no permitido en la lista de esta app.")
+
     if interval != 60 or count < 55 or count > 200:
         raise HTTPException(400, "Esta versión acepta velas de 1 minuto y entre 55 y 200 velas.")
+
     ctx = mp.get_context("spawn")
     q = ctx.Queue()
     p = ctx.Process(target=_exnova_worker, args=(q,asset,interval,count), daemon=True)
-    p.start(); p.join(TIMEOUT)
+    p.start()
+    p.join(TIMEOUT)
+
     if p.is_alive():
-        p.terminate(); p.join(3); q.close()
+        p.terminate()
+        p.join(3)
+        q.close()
         raise HTTPException(504, "Tiempo agotado consultando Exnova. No se generan señales.")
-    try: result = q.get(timeout=2)
-    except Exception: result = None
-    finally: q.close()
+
+    try:
+        result = q.get(timeout=2)
+    except Exception:
+        result = None
+    finally:
+        q.close()
+
     if not isinstance(result,dict) or not result.get("ok"):
         detail = result.get("detail","El conector terminó sin respuesta.") if isinstance(result,dict) else "El conector terminó sin respuesta."
         raise HTTPException(502, detail)
+
     if result.get("mode") != "REAL":
         raise HTTPException(403, "La cuenta REAL no quedó confirmada.")
+
     return result
 
 def ema(values, period):
-    if len(values)<period: raise ValueError("Datos insuficientes para EMA.")
-    k=2/(period+1); out=sum(values[:period])/period
-    for v in values[period:]: out=v*k+out*(1-k)
+    if len(values)<period:
+        raise ValueError("Datos insuficientes para EMA.")
+    k=2/(period+1)
+    out=sum(values[:period])/period
+    for v in values[period:]:
+        out=v*k+out*(1-k)
     return out
 
 def rsi(values, period=14):
-    if len(values)<=period: raise ValueError("Datos insuficientes para RSI.")
+    if len(values)<=period:
+        raise ValueError("Datos insuficientes para RSI.")
     changes=[values[i]-values[i-1] for i in range(1,len(values))]
-    gains=[max(x,0) for x in changes]; losses=[max(-x,0) for x in changes]
-    ag=sum(gains[:period])/period; al=sum(losses[:period])/period
+    gains=[max(x,0) for x in changes]
+    losses=[max(-x,0) for x in changes]
+    ag=sum(gains[:period])/period
+    al=sum(losses[:period])/period
     for i in range(period,len(gains)):
         ag=(ag*(period-1)+gains[i])/period
         al=(al*(period-1)+losses[i])/period
-    if al==0: return 100.0
+    if al==0:
+        return 100.0
     rs=ag/al
     return 100-100/(1+rs)
 
 def analyze_candles(candles, now=None):
     now=int(now or time.time())
     closed=[c for c in candles if int(c["time"])+60<=now]
-    if len(closed)<55: raise ValueError("No hay 55 velas cerradas.")
+
+    if len(closed)<55:
+        raise ValueError("No hay 55 velas cerradas.")
+
     last=closed[-1]
     age=now-(int(last["time"])+60)
+
     if age<0 or age>FRESH_LIMIT:
         raise ValueError(f"Vela atrasada ({age} segundos). SIN DATOS.")
+
     closes=[float(c["close"]) for c in closed]
     e9,e21,e50=ema(closes,9),ema(closes,21),ema(closes,50)
     rv=rsi(closes,14)
+
     macds=[]
     for n in range(26,len(closes)+1):
         part=closes[:n]
         macds.append(ema(part,12)-ema(part,26))
-    if len(macds)<9: raise ValueError("Datos insuficientes para MACD.")
-    ml=macds[-1]; ms=ema(macds,9)
+
+    if len(macds)<9:
+        raise ValueError("Datos insuficientes para MACD.")
+
+    ml=macds[-1]
+    ms=ema(macds,9)
+
     trend="ALCISTA" if e9>e21>e50 else "BAJISTA" if e9<e21<e50 else "LATERAL"
-    signal="ESPERAR"; reason="Los indicadores no están alineados."
+    signal="ESPERAR"
+    reason="Los indicadores no están alineados."
+
     if e9>e21>e50 and ml>ms and closes[-1]>e9 and 50<=rv<=70:
-        signal="COMPRA"; reason="EMAs, MACD y RSI están alineados al alza."
+        signal="COMPRA"
+        reason="EMAs, MACD y RSI están alineados al alza."
     elif e9<e21<e50 and ml<ms and closes[-1]<e9 and 30<=rv<=50:
-        signal="VENTA"; reason="EMAs, MACD y RSI están alineados a la baja."
+        signal="VENTA"
+        reason="EMAs, MACD y RSI están alineados a la baja."
+
     return {"signal":signal,"trend":trend,"reason":reason,"price":closes[-1],
             "indicators":{"rsi14":round(rv,2),"ema9":round(e9,6),
             "ema21":round(e21,6),"ema50":round(e50,6),
@@ -244,15 +290,35 @@ def analyze_candles(candles, now=None):
             "lastCandleTime":int(last["time"]),"candleAgeSeconds":age,
             "closedCandles":len(closed)}
 
+# FALLA 1 CORREGIDA
 def get_result(asset):
-    result=fetch_candles(asset)
-    diag=result["diagnostics"]
-    analysis=analyze_candles(result["candles"], diag.get("serverTime"))
-    return {"ok":True,"app":"JESUS EXNOVA","version":APP_VERSION,
-            "asset":asset,"source":"Exnova community connector",
-            "mode":"REAL","accountMode":"REAL_READ_ONLY",
-            "tradingEnabled":False,"updatedAt":int(time.time()),
-            "diagnostics":diag,**analysis}
+    result = fetch_candles(asset)
+    diag = result["diagnostics"]
+
+    try:
+        analysis = analyze_candles(
+            result["candles"],
+            diag.get("serverTime")
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail=str(exc)
+        )
+
+    return {
+        "ok": True,
+        "app": "JESUS EXNOVA",
+        "version": APP_VERSION,
+        "asset": asset,
+        "source": "Exnova community connector",
+        "mode": "REAL",
+        "accountMode": "REAL_READ_ONLY",
+        "tradingEnabled": False,
+        "updatedAt": int(time.time()),
+        "diagnostics": diag,
+        **analysis
+    }
 
 @app.get("/")
 def root():
@@ -273,7 +339,8 @@ def health():
 @app.get("/app", response_class=HTMLResponse)
 def mini_app():
     file=BASE/"index.html"
-    if not file.exists(): raise HTTPException(404,"Falta index.html")
+    if not file.exists():
+        raise HTTPException(404,"Falta index.html")
     return FileResponse(file,media_type="text/html",headers={"Cache-Control":"no-store"})
 
 @app.get("/markets")
