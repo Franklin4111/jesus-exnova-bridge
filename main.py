@@ -1,299 +1,359 @@
-
 import os
+import ssl
+import time
 import json
 import logging
 import threading
+import asyncio
+from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlparse
+from urllib.parse import urlparse, parse_qs
 
-from telegram import (
-    Update,
-    InlineKeyboardButton,
-    InlineKeyboardMarkup,
-    WebAppInfo,
-    MenuButtonWebApp,
-)
-from telegram.ext import (
-    Application,
-    CommandHandler,
-    ContextTypes,
-)
+import certifi
+import exnovaapi.global_value as gv
+import exnovaapi.constants as OP
 
-APP_NAME = "JESUS EXNOVA"
+from exnovaapi.api import ExnovaAPI
+from exnovaapi.ws.client import WebsocketClient
+from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
+from telegram.ext import Application, CommandHandler, ContextTypes
+
 APP_VERSION = "2.0.0-READONLY"
-
-BOT_TOKEN = os.getenv("BOT_TOKEN") or os.getenv("TELEGRAM_TOKEN", "")
-WEB_APP_URL = os.getenv(
-    "WEB_APP_URL",
-    os.getenv("RENDER_EXTERNAL_URL", "")
-).rstrip("/")
-
 PORT = int(os.getenv("PORT", "10000"))
+STATIC = Path(__file__).parent / "static"
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s - %(levelname)s - %(message)s",
-)
-logger = logging.getLogger(APP_NAME)
+logging.basicConfig(level=logging.INFO)
+log = logging.getLogger("JESUS-EXNOVA")
 
-
-def json_response(handler, status, data):
-    body = json.dumps(data, ensure_ascii=False).encode("utf-8")
-    handler.send_response(status)
-    handler.send_header("Content-Type", "application/json; charset=utf-8")
-    handler.send_header("Content-Length", str(len(body)))
-    handler.send_header("Cache-Control", "no-store")
-    handler.end_headers()
-    handler.wfile.write(body)
+api = None
+last_error = None
+connected_at = None
+connect_lock = threading.Lock()
+request_lock = threading.Lock()
 
 
-class JesusHandler(BaseHTTPRequestHandler):
+class SecureAPI(ExnovaAPI):
+    def start_websocket(self):
+        gv.check_websocket_if_connect = None
+        gv.check_websocket_if_error = False
+        gv.websocket_error_reason = None
 
-    def log_message(self, fmt, *args):
-        logger.info("%s - %s", self.address_string(), fmt % args)
+        self.websocket_client = WebsocketClient(self)
+        self.websocket = self.websocket_client.wss
 
-    def do_GET(self):
-        path = urlparse(self.path).path
+        self.websocket_thread = threading.Thread(
+            target=self.websocket.run_forever,
+            kwargs={
+                "sslopt": {
+                    "cert_reqs": ssl.CERT_REQUIRED,
+                    "check_hostname": True,
+                    "ca_certs": certifi.where()
+                }
+            },
+            daemon=True
+        )
+        self.websocket_thread.start()
 
-        if path in ("/", "/index.html"):
-            try:
-                with open("static/index.html", "rb") as file:
-                    content = file.read()
+        deadline = time.monotonic() + 18
 
-                self.send_response(200)
-                self.send_header(
-                    "Content-Type",
-                    "text/html; charset=utf-8"
-                )
-                self.send_header("Content-Length", str(len(content)))
-                self.send_header("Cache-Control", "no-store")
-                self.end_headers()
-                self.wfile.write(content)
-            except FileNotFoundError:
-                json_response(self, 404, {
-                    "ok": False,
-                    "error": "No se encontró static/index.html"
-                })
-            return
+        while time.monotonic() < deadline:
+            if gv.check_websocket_if_error:
+                return False, str(gv.websocket_error_reason)
 
-        if path == "/health":
-            json_response(self, 200, {
-                "ok": True,
-                "app": APP_NAME,
-                "status": "online",
-                "version": APP_VERSION,
-                "tradingEnabled": False,
-            })
-            return
+            if gv.check_websocket_if_connect == 1:
+                return True, None
 
-        if path == "/api/status":
-            json_response(self, 200, {
-                "ok": True,
-                "app": APP_NAME,
-                "version": APP_VERSION,
-                "server": "ONLINE",
-                "telegramConfigured": bool(BOT_TOKEN),
-                "webAppConfigured": bool(WEB_APP_URL),
-                "exnovaLogin": "EXTERNAL_OFFICIAL_PAGE",
-                "marketDataConnected": False,
-                "marketDataStatus": "NOT_VERIFIED",
-                "tradingEnabled": False,
-                "message": (
-                    "La página oficial de Exnova puede abrirse, "
-                    "pero iniciar sesión allí no comparte automáticamente "
-                    "la sesión ni las velas con este servidor."
-                ),
-            })
-            return
+            time.sleep(0.1)
 
-        json_response(self, 404, {
-            "ok": False,
-            "error": "Ruta no encontrada"
-        })
-
-    def do_POST(self):
-        path = urlparse(self.path).path
-
-        if path == "/api/analyze":
-            try:
-                length = int(self.headers.get("Content-Length", "0"))
-                raw = self.rfile.read(length) if length else b"{}"
-                payload = json.loads(raw.decode("utf-8"))
-            except Exception:
-                json_response(self, 400, {
-                    "ok": False,
-                    "error": "Solicitud JSON inválida"
-                })
-                return
-
-            asset = str(payload.get("asset", "EURUSD"))[:30]
-            timeframe = payload.get("timeframe", 60)
-
-            json_response(self, 503, {
-                "ok": False,
-                "asset": asset,
-                "timeframe": timeframe,
-                "signal": "NO_DATA",
-                "marketDataConnected": False,
-                "tradingEnabled": False,
-                "message": (
-                    "SIN DATOS: todavía no existe una conexión "
-                    "verificada que entregue velas nuevas de Exnova. "
-                    "No se generará una señal falsa."
-                ),
-            })
-            return
-
-        json_response(self, 404, {
-            "ok": False,
-            "error": "Ruta no encontrada"
-        })
+        return False, "Tiempo agotado esperando WebSocket"
 
 
-async def start_command(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE
-):
-    if not update.message:
-        return
+def connect_exnova():
+    global api, last_error, connected_at
 
-    if WEB_APP_URL:
+    email = os.getenv("EXNOVA_EMAIL")
+    password = os.getenv("EXNOVA_PASSWORD")
+
+    if not email or not password:
+        last_error = "Faltan EXNOVA_EMAIL o EXNOVA_PASSWORD"
+        return False, last_error
+
+    with connect_lock:
+        if api is not None and gv.check_websocket_if_connect == 1:
+            return True, "Sesión ya conectada"
+
+        try:
+            client = SecureAPI(
+                "ws.trade.exnova.com",
+                email,
+                password
+            )
+
+            client.session.verify = certifi.where()
+
+            original = client.session.request
+
+            def timed_request(*args, **kwargs):
+                kwargs.setdefault("timeout", (12, 25))
+                return original(*args, **kwargs)
+
+            client.session.request = timed_request
+
+            ok, reason = client.connect()
+
+            if not ok:
+                last_error = str(reason)[:500]
+                return False, last_error
+
+            api = client
+            connected_at = int(time.time())
+            last_error = None
+
+            return True, "Conexión autenticada"
+
+        except Exception as e:
+            last_error = str(e)[:500]
+            log.exception("Error conectando con Exnova")
+            return False, last_error
+
+
+def candles_for(asset, interval, count=100):
+    if api is None or gv.check_websocket_if_connect != 1:
+        raise RuntimeError("Exnova no está conectado")
+
+    active_id = OP.ACTIVES.get(asset)
+
+    if active_id is None:
+        raise ValueError("Activo no reconocido: " + asset)
+
+    with request_lock:
+        api.candles.candles_data = None
+
+        api.getcandles(
+            int(active_id),
+            int(interval),
+            int(count),
+            int(time.time())
+        )
+
+        deadline = time.monotonic() + 18
+
+        while time.monotonic() < deadline:
+            rows = api.candles.candles_data
+
+            if rows is not None:
+                if not isinstance(rows, list) or not rows:
+                    raise RuntimeError("Exnova devolvió velas vacías")
+
+                clean = []
+
+                for candle in rows:
+                    clean.append({
+                        "time": int(candle.get("from", 0)),
+                        "open": float(candle.get("open", 0)),
+                        "close": float(candle.get("close", 0)),
+                        "high": float(candle.get("max", candle.get("high", 0))),
+                        "low": float(candle.get("min", candle.get("low", 0))),
+                        "volume": float(candle.get("volume", 0))
+                    })
+
+                clean.sort(key=lambda x: x["time"])
+
+                age = int(time.time()) - clean[-1]["time"]
+
+                if age > max(int(interval) * 3, 180):
+                    raise RuntimeError(
+                        "Velas antiguas: última vela hace %s segundos" % age
+                    )
+
+                return {
+                    "ok": True,
+                    "asset": asset,
+                    "timeframe": int(interval),
+                    "count": len(clean),
+                    "lastCandleAgeSeconds": age,
+                    "candles": clean
+                }
+
+            time.sleep(0.15)
+
+    raise TimeoutError("Exnova no respondió con velas")
+
+
+def get_status():
+    live = api is not None and gv.check_websocket_if_connect == 1
+
+    return {
+        "ok": True,
+        "app": "JESUS EXNOVA",
+        "version": APP_VERSION,
+        "connected": bool(live),
+        "websocket": "CONNECTED" if live else "DISCONNECTED",
+        "accountMode": "READ_ONLY",
+        "tradingEnabled": False,
+        "connectedAt": connected_at,
+        "lastError": last_error
+    }
+
+
+async def start_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    url = os.getenv("WEB_APP_URL")
+
+    keyboard = None
+
+    if url and url.startswith("https://"):
         keyboard = InlineKeyboardMarkup([[
             InlineKeyboardButton(
                 "🚀 ABRIR JESÚS EXNOVA",
-                web_app=WebAppInfo(url=WEB_APP_URL)
+                web_app=WebAppInfo(url=url)
             )
         ]])
 
-        await update.message.reply_text(
-            "🤖 JESÚS EXNOVA\n\n"
-            "Mini App preparada.\n"
-            "Estado: SOLO LECTURA\n"
-            "Operaciones: DESACTIVADAS\n\n"
-            "Abre la aplicación desde el botón:",
-            reply_markup=keyboard
-        )
-    else:
-        await update.message.reply_text(
-            "JESÚS EXNOVA está iniciado, pero falta configurar "
-            "WEB_APP_URL en Render."
-        )
-
-
-async def app_command(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE
-):
-    if not update.message:
-        return
-
-    if not WEB_APP_URL:
-        await update.message.reply_text(
-            "Falta configurar WEB_APP_URL en Render."
-        )
-        return
-
-    keyboard = InlineKeyboardMarkup([[
-        InlineKeyboardButton(
-            "🚀 ABRIR JESÚS EXNOVA",
-            web_app=WebAppInfo(url=WEB_APP_URL)
-        )
-    ]])
-
-    await update.message.reply_text(
-        "Abre tu Mini App:",
+    await update.effective_message.reply_text(
+        "🔥 JESÚS EXNOVA\n"
+        "Modo SOLO LECTURA.\n"
+        "Operaciones desactivadas.\n\n"
+        "/conectar - Conectar cuenta\n"
+        "/estado - Consultar conexión",
         reply_markup=keyboard
     )
 
 
-async def estado_command(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE
-):
-    if not update.message:
-        return
+async def conectar_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.effective_message.reply_text(
+        "Conectando con Exnova..."
+    )
 
-    await update.message.reply_text(
-        "📡 JESÚS EXNOVA\n\n"
-        f"Servidor: ONLINE\n"
-        f"Versión: {APP_VERSION}\n"
-        f"Mini App: {'CONFIGURADA' if WEB_APP_URL else 'FALTA URL'}\n"
-        "Datos de mercado: NO VERIFICADOS\n"
-        "Operaciones: DESACTIVADAS"
+    ok, message = await asyncio.to_thread(connect_exnova)
+
+    await update.effective_message.reply_text(
+        ("✅ " if ok else "❌ ") + message
     )
 
 
-async def configure_telegram_menu(application):
-    if not WEB_APP_URL:
-        logger.warning("WEB_APP_URL no configurada; menú Mini App omitido.")
-        return
+async def estado_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    s = get_status()
 
-    try:
-        await application.bot.set_chat_menu_button(
-            menu_button=MenuButtonWebApp(
-                text="Abrir Jesús Exnova",
-                web_app=WebAppInfo(url=WEB_APP_URL)
+    await update.effective_message.reply_text(
+        ("🟢 CONECTADO" if s["connected"] else "🔴 DESCONECTADO")
+        + "\nWebSocket: " + s["websocket"]
+        + "\nModo: SOLO LECTURA"
+        + "\nOperaciones: DESACTIVADAS"
+        + ("\nError: " + str(last_error) if last_error else "")
+    )
+
+
+class Handler(BaseHTTPRequestHandler):
+
+    def send_json(self, code, data):
+        body = json.dumps(data, ensure_ascii=False).encode()
+
+        self.send_response(code)
+        self.send_header(
+            "Content-Type",
+            "application/json; charset=utf-8"
+        )
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        parsed = urlparse(self.path)
+
+        if parsed.path in ("/", "/index.html"):
+            file = STATIC / "index.html"
+
+            if not file.exists():
+                return self.send_json(
+                    404,
+                    {"ok": False, "error": "Falta static/index.html"}
+                )
+
+            body = file.read_bytes()
+
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+
+        if parsed.path == "/health":
+            return self.send_json(
+                200,
+                {
+                    "ok": True,
+                    "version": APP_VERSION,
+                    "tradingEnabled": False
+                }
             )
-        )
-        logger.info("Menú de Telegram configurado.")
-    except Exception:
-        logger.exception("No se pudo configurar el menú de Telegram.")
+
+        if parsed.path == "/api/status":
+            return self.send_json(200, get_status())
+
+        if parsed.path == "/api/candles":
+            q = parse_qs(parsed.query)
+
+            asset = q.get("asset", ["EURUSD"])[0].upper()
+            timeframe = int(q.get("timeframe", ["60"])[0])
+            count = min(200, max(10, int(q.get("count", ["100"])[0])))
+
+            if timeframe not in (60, 300, 900, 1800, 3600):
+                return self.send_json(
+                    400,
+                    {"ok": False, "error": "Marco temporal no permitido"}
+                )
+
+            try:
+                return self.send_json(
+                    200,
+                    candles_for(asset, timeframe, count)
+                )
+
+            except Exception as e:
+                return self.send_json(
+                    503,
+                    {
+                        "ok": False,
+                        "error": str(e),
+                        "tradingEnabled": False
+                    }
+                )
+
+        return self.send_json(404, {"ok": False, "error": "Not found"})
+
+    def log_message(self, fmt, *args):
+        log.info(fmt, *args)
 
 
-def run_telegram():
-    if not BOT_TOKEN:
-        logger.warning("BOT_TOKEN no configurado. Telegram desactivado.")
-        return
-
-    try:
-        application = Application.builder().token(BOT_TOKEN).build()
-
-        application.add_handler(CommandHandler("start", start_command))
-        application.add_handler(CommandHandler("app", app_command))
-        application.add_handler(CommandHandler("estado", estado_command))
-
-        async def post_init(app):
-            await configure_telegram_menu(app)
-
-        application.post_init = post_init
-
-        logger.info("Iniciando bot de Telegram...")
-
-        application.run_polling(
-            drop_pending_updates=True,
-            stop_signals=None
-        )
-
-    except Exception:
-        logger.exception("Error ejecutando el bot de Telegram.")
+def run_http():
+    server = ThreadingHTTPServer(
+        ("0.0.0.0", PORT),
+        Handler
+    )
+    server.serve_forever()
 
 
 def main():
-    telegram_thread = threading.Thread(
-        target=run_telegram,
-        name="telegram-worker",
+    threading.Thread(
+        target=run_http,
         daemon=True
-    )
-    telegram_thread.start()
+    ).start()
 
-    server = ThreadingHTTPServer(
-        ("0.0.0.0", PORT),
-        JesusHandler
-    )
+    token = os.getenv("BOT_TOKEN") or os.getenv("TELEGRAM_TOKEN")
 
-    logger.info(
-        "%s versión %s iniciado en puerto %s",
-        APP_NAME,
-        APP_VERSION,
-        PORT
-    )
+    if not token:
+        log.error("Falta BOT_TOKEN")
+        return
 
-    try:
-        server.serve_forever()
-    except KeyboardInterrupt:
-        logger.info("Cerrando servidor...")
-    finally:
-        server.server_close()
+    application = Application.builder().token(token).build()
+
+    application.add_handler(CommandHandler("start", start_cmd))
+    application.add_handler(CommandHandler("conectar", conectar_cmd))
+    application.add_handler(CommandHandler("estado", estado_cmd))
+
+    application.run_polling(drop_pending_updates=True)
 
 
 if __name__ == "__main__":
