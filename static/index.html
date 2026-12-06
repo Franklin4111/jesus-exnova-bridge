@@ -7,7 +7,6 @@
 <meta name="theme-color" content="#090909">
 <title>JESÚS EXNOVA</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
-
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:#090909;color:#fff;font-family:Arial,sans-serif;padding:22px 16px}
@@ -27,6 +26,7 @@ body{margin:0;background:#090909;color:#fff;font-family:Arial,sans-serif;padding
 label{display:block;color:#999;font-size:11px;margin:12px 0 7px}
 select,button{width:100%;border:1px solid #333;border-radius:10px;background:#202020;color:#fff;padding:13px;font-size:14px}
 button{border:0;background:#e52e36;font-weight:bold;margin-top:12px}
+button:disabled{opacity:.6}
 .secondary{background:#292929}
 .warn{color:#ffbd4a;font-size:12px;line-height:1.5;margin-top:12px}
 .candles{max-height:280px;overflow:auto;margin-top:12px;font:12px monospace}
@@ -35,10 +35,8 @@ button{border:0;background:#e52e36;font-weight:bold;margin-top:12px}
 .footer{text-align:center;color:#666;font-size:10px;margin-top:20px}
 </style>
 </head>
-
 <body>
 <main class="wrap">
-
 <div class="brand">JESÚS / MARKET INTELLIGENCE</div>
 <div class="hero">EXNOVA</div>
 <div class="sub">LECTURA DE MERCADO</div>
@@ -48,46 +46,26 @@ button{border:0;background:#e52e36;font-weight:bold;margin-top:12px}
     <i class="dot" id="dot"></i>
     <span id="conn">DESCONECTADO</span>
   </div>
-
-  <p class="muted" id="detail">
-    Inicia la conexión desde Telegram con /conectar.
-  </p>
-
+  <p class="muted" id="detail">Conecta tu cuenta Exnova.</p>
   <div class="data">
-    <div class="metric">
-      <span>ESTADO DE DATOS</span>
-      <b id="dataState">SIN DATOS</b>
-    </div>
-    <div class="metric">
-      <span>ÚLTIMA VELA</span>
-      <b id="age">—</b>
-    </div>
+    <div class="metric"><span>ESTADO DE DATOS</span><b id="dataState">SIN DATOS</b></div>
+    <div class="metric"><span>ÚLTIMA VELA</span><b id="age">—</b></div>
   </div>
-
-  <button class="secondary" onclick="refreshStatus()">
-    ACTUALIZAR ESTADO
-  </button>
+  <button id="connectBtn" onclick="connectAccount()">CONECTAR CUENTA EXNOVA</button>
+  <button class="secondary" onclick="refreshStatus()">ACTUALIZAR ESTADO</button>
 </section>
 
 <section class="panel">
-
   <label>ACTIVO</label>
   <select id="asset">
-    <option>EURUSD</option>
-    <option>GBPUSD</option>
-    <option>USDJPY</option>
-    <option>EURJPY</option>
-    <option>AUDUSD</option>
-    <option>USDCAD</option>
-    <option>USDCHF</option>
-    <option>NZDUSD</option>
-    <option>EURGBP</option>
-    <option>GBPJPY</option>
-    <option>BTCUSD</option>
-    <option>ETHUSD</option>
+    <option>EURUSD</option><option>GBPUSD</option>
+    <option>USDJPY</option><option>EURJPY</option>
+    <option>AUDUSD</option><option>USDCAD</option>
+    <option>USDCHF</option><option>NZDUSD</option>
+    <option>EURGBP</option><option>GBPJPY</option>
+    <option>BTCUSD</option><option>ETHUSD</option>
     <option>XAUUSD</option>
   </select>
-
   <label>MARCO TEMPORAL</label>
   <select id="tf">
     <option value="60">1 MINUTO</option>
@@ -96,107 +74,83 @@ button{border:0;background:#e52e36;font-weight:bold;margin-top:12px}
     <option value="1800">30 MINUTOS</option>
     <option value="3600">1 HORA</option>
   </select>
-
-  <button onclick="loadCandles()">
-    CONSULTAR VELAS REALES
-  </button>
-
-  <div id="message" class="warn">
-    Se mostrarán datos únicamente cuando Exnova responda con velas recientes.
-  </div>
-
+  <button onclick="loadCandles()">CONSULTAR VELAS REALES</button>
+  <div id="message" class="warn">Se mostrarán datos únicamente cuando Exnova responda con velas recientes.</div>
   <div class="candles" id="candles"></div>
 </section>
 
-<div class="footer">
-READ ONLY • TRADING DISABLED • NO SE ENVÍAN ÓRDENES
-</div>
-
+<div class="footer">READ ONLY • TRADING DISABLED • NO SE ENVÍAN ÓRDENES</div>
 </main>
 
 <script>
-const tg = window.Telegram?.WebApp;
+const tg=window.Telegram?.WebApp;
+if(tg){tg.ready();tg.expand();}
 
-if(tg){
-  tg.ready();
-  tg.expand();
+async function connectAccount(){
+  const btn=document.getElementById('connectBtn');
+  const detail=document.getElementById('detail');
+  btn.disabled=true;
+  btn.textContent='CONECTANDO...';
+  detail.textContent='Conectando con Exnova. Espera...';
+  try{
+    const response=await fetch('/api/connect',{method:'POST',cache:'no-store'});
+    const data=await response.json();
+    if(!response.ok||!data.ok)throw new Error(data.error||data.message||'Conexión fallida');
+    detail.textContent=data.message||'Conexión autenticada.';
+    await refreshStatus();
+  }catch(error){
+    detail.textContent='NO SE CONFIRMÓ LA CONEXIÓN: '+error.message;
+    document.getElementById('dot').className='dot';
+    document.getElementById('conn').textContent='DESCONECTADO';
+  }finally{
+    btn.disabled=false;
+    btn.textContent='CONECTAR CUENTA EXNOVA';
+  }
 }
 
 async function refreshStatus(){
   try{
-    const response = await fetch('/api/status',{cache:'no-store'});
-    const data = await response.json();
-
-    document.getElementById('dot').className =
-      'dot ' + (data.connected ? 'ok' : '');
-
-    document.getElementById('conn').textContent =
-      data.connected ? 'CONECTADO' : 'DESCONECTADO';
-
-    document.getElementById('detail').textContent =
-      data.connected
-        ? 'WebSocket autenticado. Modo de solo lectura.'
-        : (data.lastError || 'Envía /conectar al bot de Telegram.');
-
+    const response=await fetch('/api/status',{cache:'no-store'});
+    const data=await response.json();
+    document.getElementById('dot').className='dot '+(data.connected?'ok':'');
+    document.getElementById('conn').textContent=data.connected?'CONECTADO':'DESCONECTADO';
+    document.getElementById('detail').textContent=data.connected?
+      'WebSocket autenticado. Modo solo lectura.':
+      (data.lastError||'Conecta tu cuenta Exnova.');
   }catch(error){
-    document.getElementById('detail').textContent =
-      'No se pudo consultar el servidor.';
+    document.getElementById('detail').textContent='No se pudo consultar el servidor.';
   }
 }
 
 async function loadCandles(){
-  const message = document.getElementById('message');
-  const box = document.getElementById('candles');
-
-  message.textContent = 'Consultando Exnova...';
-  box.innerHTML = '';
-
-  document.getElementById('dataState').textContent = 'CARGANDO';
-
+  const message=document.getElementById('message');
+  const box=document.getElementById('candles');
+  message.textContent='Consultando Exnova...';
+  box.innerHTML='';
+  document.getElementById('dataState').textContent='CARGANDO';
   try{
-    const asset = document.getElementById('asset').value;
-    const timeframe = document.getElementById('tf').value;
-
-    const response = await fetch(
-      '/api/candles?asset=' + encodeURIComponent(asset) +
-      '&timeframe=' + timeframe + '&count=100',
-      {cache:'no-store'}
-    );
-
-    const data = await response.json();
-
-    if(!response.ok || !data.ok){
-      throw new Error(data.error || 'No se recibieron velas');
-    }
-
-    document.getElementById('dataState').textContent = 'RECIBIDAS';
-    document.getElementById('age').textContent =
-      data.lastCandleAgeSeconds + ' s';
-
-    const last = data.candles[data.candles.length - 1];
-
-    message.textContent =
-      'Datos recibidos de Exnova. Última vela: ' +
-      new Date(last.time * 1000).toLocaleString();
-
-    box.innerHTML = data.candles.slice(-30).reverse().map(c => `
+    const asset=document.getElementById('asset').value;
+    const timeframe=document.getElementById('tf').value;
+    const response=await fetch('/api/candles?asset='+encodeURIComponent(asset)+'&timeframe='+timeframe+'&count=100',{cache:'no-store'});
+    const data=await response.json();
+    if(!response.ok||!data.ok)throw new Error(data.error||'No se recibieron velas');
+    if(!Array.isArray(data.candles)||!data.candles.length)throw new Error('Exnova devolvió velas vacías');
+    document.getElementById('dataState').textContent='RECIBIDAS';
+    document.getElementById('age').textContent=data.lastCandleAgeSeconds+' s';
+    const last=data.candles[data.candles.length-1];
+    message.textContent='Datos recibidos de Exnova. Última vela: '+new Date(last.time*1000).toLocaleString();
+    box.innerHTML=data.candles.slice(-30).reverse().map(c=>`
       <div class="candle">
         <span>${new Date(c.time*1000).toLocaleTimeString()}</span>
-        <span>O ${c.open.toFixed(5)} / C ${c.close.toFixed(5)}</span>
-        <b class="${c.close>=c.open?'up':'down'}">
-          ${c.close>=c.open?'ALZA':'BAJA'}
-        </b>
-      </div>
-    `).join('');
-
+        <span>O ${Number(c.open).toFixed(5)} / C ${Number(c.close).toFixed(5)}</span>
+        <b class="${c.close>=c.open?'up':'down'}">${c.close>=c.open?'ALZA':'BAJA'}</b>
+      </div>`).join('');
   }catch(error){
-    document.getElementById('dataState').textContent = 'SIN DATOS';
-    document.getElementById('age').textContent = '—';
-    message.textContent = 'ERROR: ' + error.message +
-      ' • No se inventaron datos.';
+    document.getElementById('dataState').textContent='SIN DATOS';
+    document.getElementById('age').textContent='—';
+    message.textContent='ERROR: '+error.message+' • No se inventaron datos.';
   }
 }
-
 refreshStatus();
 setInterval(refreshStatus,15000);
 </script>
