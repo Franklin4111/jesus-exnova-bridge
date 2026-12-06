@@ -1,5 +1,5 @@
 
 python-telegram-bot>=22.0,<23.0
-git+https://github.com/CassDs/exnovaapi.git
+git+https://github.com/Franklin4111/exnovaapi.git
 certifi
 websocket-client==1.8.0
