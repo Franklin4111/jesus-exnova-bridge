@@ -1,694 +1,263 @@
 
 import os
-import ssl
-import time
 import json
-import logging
-import threading
-import socket
-from pathlib import Path
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlparse, parse_qs
+import time
+import asyncio
+from collections import defaultdict, deque
 
-import certifi
-import requests
-import exnovaapi.global_value as gv
-import exnovaapi.constants as OP
-from exnovaapi.api import ExnovaAPI
-from exnovaapi.ws.client import WebsocketClient
+import websockets
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.responses import FileResponse
 
-APP_VERSION = "3.3.0-5S-BOUNCE-READONLY"
-PORT = int(os.getenv("PORT", "10000"))
-STATIC = Path(__file__).parent / "static"
+API_KEY = os.getenv("TWELVE_DATA_API_KEY", "").strip()
 
-logging.basicConfig(level=logging.INFO)
-log = logging.getLogger("JESUS-EXNOVA")
+SYMBOLS = [
+    "EUR/USD",
+    "GBP/USD",
+    "USD/JPY",
+    "AUD/USD",
+    "BTC/USD",
+    "ETH/USD",
+    "XAU/USD",
+]
 
-api = None
-last_error = None
-connected_at = None
-connect_lock = threading.Lock()
-request_lock = threading.Lock()
+WS_URL = "wss://ws.twelvedata.com/v1/quotes/price"
 
+app = FastAPI(title="JESUS TWELVE DATA")
 
-class SecureAPI(ExnovaAPI):
-
-    def start_websocket(self):
-        gv.check_websocket_if_connect = None
-        gv.check_websocket_if_error = False
-        gv.websocket_error_reason = None
-
-        self.websocket_client = WebsocketClient(self)
-
-        self.websocket_thread = threading.Thread(
-            target=self.websocket.run_forever,
-            kwargs={
-                "sslopt": {
-                    "cert_reqs": ssl.CERT_REQUIRED,
-                    "check_hostname": True,
-                    "ca_certs": certifi.where()
-                }
-            },
-            daemon=True
-        )
-
-        self.websocket_thread.start()
-
-        deadline = time.monotonic() + 18
-
-        while time.monotonic() < deadline:
-
-            if gv.check_websocket_if_error:
-                return False, str(gv.websocket_error_reason)
-
-            if gv.check_websocket_if_connect == 1:
-                return True, None
-
-            time.sleep(0.1)
-
-        return False, "Tiempo agotado esperando WebSocket"
+candles = defaultdict(lambda: deque(maxlen=300))
+current_candle = {}
+last_prices = {}
+last_errors = {}
+connection_status = "DISCONNECTED"
+ws_task = None
 
 
-def connect_exnova(email, password):
+def add_tick(symbol, price, timestamp):
+    bucket = int(timestamp // 5) * 5
 
-    global api, last_error, connected_at
+    candle = current_candle.get(symbol)
 
-    email = str(email or "").strip()
-    password = str(password or "")
-
-    if not email or not password:
-        return False, "Escribe tu correo y contraseña."
-
-    with connect_lock:
-
-        if api is not None and gv.check_websocket_if_connect == 1:
-            return True, "Sesión Exnova ya conectada."
-
-        try:
-
-            client = SecureAPI(
-                "ws.trade.exnova.com",
-                email,
-                password
-            )
-
-            client.session.verify = certifi.where()
-            client.session.trust_env = True
-
-            original_request = client.session.request
-
-            def timed_request(*args, **kwargs):
-                kwargs.setdefault("timeout", (20, 25))
-                return original_request(*args, **kwargs)
-
-            client.session.request = timed_request
-
-            ok, reason = client.connect()
-
-            if not ok:
-                last_error = str(
-                    reason or "Exnova no confirmó la autenticación"
-                )[:500]
-
-                return False, last_error
-
-            api = client
-            connected_at = int(time.time())
-            last_error = None
-
-            return True, "Cuenta conectada. Modo de solo lectura."
-
-        except requests.exceptions.ConnectTimeout as exc:
-
-            last_error = "Tiempo agotado conectando con Exnova: " + str(exc)[:300]
-
-            log.exception("Timeout Exnova")
-
-            return False, last_error
-
-        except Exception as exc:
-
-            last_error = str(exc)[:500]
-
-            log.exception("Error conectando con Exnova")
-
-            return False, last_error
-
-
-def disconnect_exnova():
-
-    global api, last_error, connected_at
-
-    with connect_lock:
-
-        old_api = api
-        api = None
-        connected_at = None
-
-        try:
-
-            if old_api is not None:
-
-                try:
-                    old_api.websocket.close()
-                except Exception:
-                    pass
-
-                try:
-                    old_api.session.close()
-                except Exception:
-                    pass
-
-            gv.check_websocket_if_connect = None
-
-            return True
-
-        except Exception as exc:
-
-            last_error = str(exc)[:300]
-
-            return False
-
-
-def auth_network_check():
-
-    host = "auth.trade.exnova.com"
-
-    try:
-
-        addresses = sorted({
-            item[4][0]
-            for item in socket.getaddrinfo(
-                host,
-                443,
-                type=socket.SOCK_STREAM
-            )
-        })
-
-    except Exception as exc:
-
-        return {
-            "ok": False,
-            "stage": "dns",
-            "host": host,
-            "error": str(exc)[:300]
+    if candle is None:
+        current_candle[symbol] = {
+            "time": bucket,
+            "open": price,
+            "high": price,
+            "low": price,
+            "close": price
         }
 
-    try:
+    elif candle["time"] == bucket:
+        candle["high"] = max(candle["high"], price)
+        candle["low"] = min(candle["low"], price)
+        candle["close"] = price
 
-        response = requests.get(
-            "https://" + host + "/",
-            timeout=(8, 8),
-            verify=certifi.where(),
-            allow_redirects=False
-        )
+    else:
+        if bucket > candle["time"]:
+            candles[symbol].append(candle)
 
-        return {
-            "ok": True,
-            "stage": "https",
-            "host": host,
-            "resolved": addresses,
-            "httpStatus": int(response.status_code)
+        current_candle[symbol] = {
+            "time": bucket,
+            "open": price,
+            "high": price,
+            "low": price,
+            "close": price
         }
 
-    except Exception as exc:
-
-        return {
-            "ok": False,
-            "stage": "https",
-            "host": host,
-            "resolved": addresses,
-            "error": str(exc)[:300]
-        }
-
-
-def candles_for(asset, interval=5, count=100):
-
-    if api is None or gv.check_websocket_if_connect != 1:
-        raise RuntimeError("Primero conecta tu cuenta Exnova.")
-
-    active_id = OP.ACTIVES.get(asset)
-
-    if active_id is None:
-        raise ValueError("Activo no reconocido: " + asset)
-
-    interval = int(interval)
-    count = min(200, max(30, int(count)))
-
-    allowed = (
-        5, 10, 15, 30, 60,
-        300, 900, 1800, 3600
-    )
-
-    if interval not in allowed:
-        raise ValueError("Temporalidad no permitida.")
-
-    with request_lock:
-
-        api.candles.candles_data = None
-
-        api.getcandles(
-            int(active_id),
-            interval,
-            count,
-            int(time.time())
-        )
-
-        deadline = time.monotonic() + 12
-
-        while time.monotonic() < deadline:
-
-            rows = api.candles.candles_data
-
-            if rows is not None:
-
-                if not isinstance(rows, list) or not rows:
-                    raise RuntimeError("Exnova devolvió velas vacías.")
-
-                clean = []
-
-                for c in rows:
-
-                    try:
-
-                        candle = {
-                            "time": int(c.get("from", 0)),
-                            "open": float(c.get("open", 0)),
-                            "close": float(c.get("close", 0)),
-                            "high": float(c.get("max", c.get("high", 0))),
-                            "low": float(c.get("min", c.get("low", 0))),
-                            "volume": float(c.get("volume", 0) or 0)
-                        }
-
-                    except (TypeError, ValueError):
-                        continue
-
-                    if (
-                        candle["time"] > 0
-                        and candle["high"] >= candle["low"]
-                    ):
-                        clean.append(candle)
-
-                clean.sort(key=lambda x: x["time"])
-
-                unique = {
-                    c["time"]: c
-                    for c in clean
-                }
-
-                clean = [
-                    unique[t]
-                    for t in sorted(unique)
-                ]
-
-                if len(clean) < 10:
-                    raise RuntimeError(
-                        "Exnova devolvió menos de 10 velas válidas."
-                    )
-
-                age = int(time.time()) - clean[-1]["time"]
-
-                stale_limit = max(interval * 3, 15)
-
-                if age < -interval or age > stale_limit:
-
-                    raise RuntimeError(
-                        "Velas desfasadas: %s segundos." % age
-                    )
-
-                return {
-                    "ok": True,
-                    "asset": asset,
-                    "timeframe": interval,
-                    "count": len(clean),
-                    "lastCandleAgeSeconds": max(0, age),
-                    "staleLimitSeconds": stale_limit,
-                    "serverTime": int(time.time()),
-                    "candles": clean
-                }
-
-            time.sleep(0.10)
-
-    raise TimeoutError(
-        "Exnova no respondió con velas dentro de 12 segundos."
-    )
-
-
-def analyze_rebound(candles, interval=5):
-
-    now = int(time.time())
-
-    closed = [
-        c for c in candles
-        if int(c["time"]) + int(interval) <= now
-    ]
-
-    if len(closed) < 25:
-
-        return {
-            "signal": "WAIT",
-            "label": "ESPERAR",
-            "reason": "Esperando velas cerradas para confirmar el rebote.",
-            "score": 0
-        }
-
-    candles = closed
-
-    closes = [
-        float(c["close"])
-        for c in candles
-    ]
-
-    def ema(values, period):
-
-        alpha = 2.0 / (period + 1.0)
-
-        value = values[0]
-
-        for item in values[1:]:
-
-            value = (
-                item * alpha
-                + value * (1.0 - alpha)
-            )
-
-        return value
-
-    rejection = candles[-2]
-    confirm = candles[-1]
-
-    recent = candles[-14:-2]
-
-    support = min(
-        float(c["low"])
-        for c in recent
-    )
-
-    resistance = max(
-        float(c["high"])
-        for c in recent
-    )
-
-    def parts(c):
-
-        o = float(c["open"])
-        h = float(c["high"])
-        l = float(c["low"])
-        cl = float(c["close"])
-
-        body = abs(cl - o)
-        span = max(h - l, 1e-12)
-
-        lower_wick = min(o, cl) - l
-        upper_wick = h - max(o, cl)
-
-        return body, span, lower_wick, upper_wick
-
-    body, span, lower, upper = parts(rejection)
-
-    bullish_rejection = (
-        float(rejection["low"]) <= support + span * 0.18
-        and lower >= max(body * 1.15, span * 0.30)
-        and float(rejection["close"]) >= float(rejection["open"])
-        and float(confirm["close"]) > float(rejection["high"])
-        and float(confirm["close"]) > float(confirm["open"])
-    )
-
-    bearish_rejection = (
-        float(rejection["high"]) >= resistance - span * 0.18
-        and upper >= max(body * 1.15, span * 0.30)
-        and float(rejection["close"]) <= float(rejection["open"])
-        and float(confirm["close"]) < float(rejection["low"])
-        and float(confirm["close"]) < float(confirm["open"])
-    )
-
-    fast = ema(closes[-40:], 9)
-    slow = ema(closes[-40:], 21)
-
-    if bullish_rejection and fast >= slow:
-
-        return {
-            "signal": "CALL",
-            "label": "POSIBLE COMPRA",
-            "reason": "Rechazo de soporte y confirmación alcista.",
-            "score": 4,
-            "bounce": "BULLISH"
-        }
-
-    if bearish_rejection and fast <= slow:
-
-        return {
-            "signal": "PUT",
-            "label": "POSIBLE VENTA",
-            "reason": "Rechazo de resistencia y confirmación bajista.",
-            "score": 4,
-            "bounce": "BEARISH"
-        }
-
-    return {
-        "signal": "WAIT",
-        "label": "ESPERAR",
-        "reason": "Todavía no hay rebote confirmado.",
-        "score": 0,
-        "bounce": "NONE"
+    last_prices[symbol] = {
+        "price": price,
+        "timestamp": timestamp
     }
 
 
-def status():
+def ema(values, period):
+    if len(values) < period:
+        return None
 
-    live = (
-        api is not None
-        and gv.check_websocket_if_connect == 1
-    )
+    result = sum(values[:period]) / period
+    multiplier = 2 / (period + 1)
+
+    for value in values[period:]:
+        result = (value - result) * multiplier + result
+
+    return result
+
+
+def analyze(symbol):
+    data = list(candles[symbol])
+
+    if len(data) < 25:
+        return {
+            "signal": "ESPERAR",
+            "reason": "Esperando suficientes velas reales"
+        }
+
+    closes = [c["close"] for c in data]
+    fast = ema(closes, 9)
+    slow = ema(closes, 21)
+
+    if fast is None or slow is None:
+        return {"signal": "ESPERAR", "reason": "Datos insuficientes"}
+
+    changes = [
+        closes[i] - closes[i - 1]
+        for i in range(1, len(closes))
+    ]
+
+    gains = [max(x, 0) for x in changes[-14:]]
+    losses = [abs(min(x, 0)) for x in changes[-14:]]
+
+    avg_gain = sum(gains) / 14
+    avg_loss = sum(losses) / 14
+
+    if avg_loss == 0:
+        rsi = 100
+    else:
+        rsi = 100 - (100 / (1 + avg_gain / avg_loss))
+
+    previous = closes[-2]
+    last = closes[-1]
+
+    if fast > slow and last > fast and last > previous and 52 <= rsi <= 70:
+        signal = "COMPRAR"
+        reason = "Tendencia alcista y confirmación"
+    elif fast < slow and last < fast and last < previous and 30 <= rsi <= 48:
+        signal = "VENDER"
+        reason = "Tendencia bajista y confirmación"
+    else:
+        signal = "ESPERAR"
+        reason = "No hay confirmación suficiente"
 
     return {
-        "ok": True,
-        "app": "JESUS EXNOVA",
-        "version": APP_VERSION,
-        "connected": bool(live),
-        "websocket": "CONNECTED" if live else "DISCONNECTED",
-        "accountMode": "READ_ONLY",
-        "tradingEnabled": False,
-        "connectedAt": connected_at,
-        "lastError": last_error
+        "signal": signal,
+        "reason": reason,
+        "rsi": round(rsi, 2),
+        "ema9": round(fast, 6),
+        "ema21": round(slow, 6)
     }
 
 
-class Handler(BaseHTTPRequestHandler):
+async def market_stream():
+    global connection_status
 
-    def send_json(self, code, data):
+    while True:
+        if not API_KEY:
+            connection_status = "MISSING_API_KEY"
+            await asyncio.sleep(10)
+            continue
 
-        body = json.dumps(
-            data,
-            ensure_ascii=False
-        ).encode("utf-8")
+        try:
+            url = f"{WS_URL}?apikey={API_KEY}"
 
-        self.send_response(code)
+            async with websockets.connect(
+                url,
+                ping_interval=20,
+                ping_timeout=20,
+                close_timeout=10
+            ) as ws:
 
-        self.send_header(
-            "Content-Type",
-            "application/json; charset=utf-8"
-        )
+                connection_status = "CONNECTED"
 
-        self.send_header("Cache-Control", "no-store")
-
-        self.send_header(
-            "Content-Length",
-            str(len(body))
-        )
-
-        self.end_headers()
-
-        self.wfile.write(body)
-
-    def do_POST(self):
-
-        path = urlparse(self.path).path
-
-        if path == "/api/connect":
-
-            try:
-
-                length = int(
-                    self.headers.get("Content-Length", "0")
-                )
-
-                if length <= 0 or length > 12000:
-                    raise ValueError("Solicitud no válida.")
-
-                data = json.loads(
-                    self.rfile.read(length).decode("utf-8")
-                )
-
-                ok, message = connect_exnova(
-                    data.get("email"),
-                    data.get("password")
-                )
-
-                return self.send_json(
-                    200 if ok else 503,
-                    {
-                        "ok": bool(ok),
-                        "connected": bool(ok),
-                        "message": message,
-                        "error": None if ok else message,
-                        "tradingEnabled": False
+                await ws.send(json.dumps({
+                    "action": "subscribe",
+                    "params": {
+                        "symbols": ",".join(SYMBOLS)
                     }
-                )
+                }))
 
-            except Exception as exc:
+                async for message in ws:
+                    data = json.loads(message)
 
-                return self.send_json(
-                    400,
-                    {
-                        "ok": False,
-                        "connected": False,
-                        "error": str(exc)[:250],
-                        "tradingEnabled": False
-                    }
-                )
+                    if data.get("event") == "price":
+                        symbol = data.get("symbol")
+                        price = data.get("price")
+                        timestamp = data.get("timestamp")
 
-        if path == "/api/disconnect":
+                        if symbol not in SYMBOLS:
+                            continue
 
-            ok = disconnect_exnova()
+                        try:
+                            price = float(price)
+                            timestamp = float(timestamp)
 
-            return self.send_json(
-                200 if ok else 500,
-                {
-                    "ok": ok,
-                    "connected": False,
-                    "tradingEnabled": False
-                }
-            )
+                            add_tick(symbol, price, timestamp)
 
-        return self.send_json(
-            404,
-            {"ok": False, "error": "Not found"}
-        )
+                        except (TypeError, ValueError):
+                            continue
 
-    def do_GET(self):
+                    elif data.get("status") == "error":
+                        last_errors["websocket"] = data.get(
+                            "message", "Error de Twelve Data"
+                        )
 
-        parsed = urlparse(self.path)
-
-        if parsed.path in ("/", "/index.html"):
-
-            page = STATIC / "index.html"
-
-            if not page.exists():
-
-                return self.send_json(
-                    404,
-                    {"ok": False, "error": "Falta static/index.html"}
-                )
-
-            body = page.read_bytes()
-
-            self.send_response(200)
-
-            self.send_header(
-                "Content-Type",
-                "text/html; charset=utf-8"
-            )
-
-            self.send_header(
-                "Content-Length",
-                str(len(body))
-            )
-
-            self.end_headers()
-
-            return self.wfile.write(body)
-
-        if parsed.path == "/health":
-
-            return self.send_json(
-                200,
-                {
-                    "ok": True,
-                    "version": APP_VERSION,
-                    "tradingEnabled": False
-                }
-            )
-
-        if parsed.path == "/api/status":
-            return self.send_json(200, status())
-
-        if parsed.path == "/api/network-check":
-            return self.send_json(200, auth_network_check())
-
-        if parsed.path == "/api/candles":
-
-            try:
-
-                q = parse_qs(parsed.query)
-
-                asset = q.get(
-                    "asset",
-                    ["EURUSD"]
-                )[0].upper()
-
-                tf = int(
-                    q.get("timeframe", ["5"])[0]
-                )
-
-                count = min(
-                    200,
-                    max(30, int(q.get("count", ["100"])[0]))
-                )
-
-                if tf not in (
-                    5, 10, 15, 30, 60,
-                    300, 900, 1800, 3600
-                ):
-                    raise ValueError("Marco temporal no permitido.")
-
-                result = candles_for(
-                    asset,
-                    tf,
-                    count
-                )
-
-                result["analysis"] = analyze_rebound(
-                    result["candles"],
-                    tf
-                )
-
-                return self.send_json(200, result)
-
-            except Exception as exc:
-
-                return self.send_json(
-                    503,
-                    {
-                        "ok": False,
-                        "error": str(exc),
-                        "tradingEnabled": False
-                    }
-                )
-
-        return self.send_json(
-            404,
-            {"ok": False, "error": "Not found"}
-        )
-
-    def log_message(self, fmt, *args):
-        log.info(fmt, *args)
+        except Exception as exc:
+            connection_status = "DISCONNECTED"
+            last_errors["websocket"] = str(exc)
+            await asyncio.sleep(5)
 
 
-def main():
-
-    server = ThreadingHTTPServer(
-        ("0.0.0.0", PORT),
-        Handler
-    )
-
-    log.info(
-        "JESUS EXNOVA WEB listo en puerto %s",
-        PORT
-    )
-
-    server.serve_forever()
+@app.on_event("startup")
+async def startup():
+    global ws_task
+    ws_task = asyncio.create_task(market_stream())
 
 
-if __name__ == "__main__":
-    main()
+@app.on_event("shutdown")
+async def shutdown():
+    if ws_task:
+        ws_task.cancel()
+
+
+@app.get("/")
+async def home():
+    return FileResponse("index.html")
+
+
+@app.get("/health")
+async def health():
+    return {"ok": True, "app": "JESUS TWELVE DATA"}
+
+
+@app.get("/api/state")
+async def state():
+    now = time.time()
+
+    prices = {}
+
+    for symbol, item in last_prices.items():
+        age = round(now - item["timestamp"], 2)
+        prices[symbol] = {
+            "price": item["price"],
+            "age_seconds": age,
+            "fresh": age <= 15
+        }
+
+    return {
+        "connected": connection_status == "CONNECTED",
+        "connection": connection_status,
+        "symbols": SYMBOLS,
+        "prices": prices,
+        "errors": last_errors
+    }
+
+
+@app.get("/api/candles")
+async def get_candles(
+    symbol: str = Query(...),
+    count: int = Query(60, ge=1, le=300)
+):
+    if symbol not in SYMBOLS:
+        raise HTTPException(400, "Mercado no permitido")
+
+    data = list(candles[symbol])[-count:]
+    live = current_candle.get(symbol)
+
+    if live:
+        data.append(live)
+
+    return {
+        "symbol": symbol,
+        "interval_seconds": 5,
+        "candles": data,
+        "analysis": analyze(symbol)
+    }
