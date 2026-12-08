@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>JESÚS EXNOVA AI</title>
+<script src="https://telegram.org/js/telegram-web-app.js" async onload="Telegram.WebApp.ready();Telegram.WebApp.expand()"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:auto;max-width:520px;padding:12px;background:#000;color:#fff;font-family:system-ui,sans-serif}
+h1{font-size:22px;color:#a855f7;margin:4px 0 12px;text-align:center}
+.card{border:1px solid #4c1d95;border-radius:12px;padding:12px;margin-bottom:10px;background:#0b0614}
+.fila{display:flex;gap:8px;align-items:center;justify-content:space-between}
+select,button{width:100%;font-size:16px;padding:12px;border-radius:8px;color:#fff;border:1px solid #7c3aed;background:#12091f}
+button{border:0;font-weight:700}
+#iniciar{background:#16a34a}#detener{background:#dc2626}
+#precio{font-size:28px;font-weight:700;text-align:center}
+#senal{font-size:40px;font-weight:800;text-align:center}
+small{color:#b9a8d6}
+ul{padding-left:18px;margin:6px 0}
+table{width:100%;border-collapse:collapse;font-size:14px}td{padding:5px 2px;border-bottom:1px solid #2e1065}
+canvas{width:100%;height:200px;display:block}
+a{color:#c084fc}
+button{box-shadow:0 4px 14px #0008;letter-spacing:.5px}button:active{transform:scale(.97)}
+#iniciar{background:linear-gradient(135deg,#7c3aed,#a855f7);font-size:18px;padding:15px}
+#compra{background:linear-gradient(135deg,#15803d,#22c55e)}#venta{background:linear-gradient(135deg,#b91c1c,#ef4444)}
+input{width:100%;font-size:16px;padding:8px;border-radius:8px;border:1px solid #7c3aed;background:#12091f;color:#fff}
+label{flex:1;font-size:13px;color:#b9a8d6}
+#saldo{font-size:26px;font-weight:800}
+</style></head><body>
+<h1>JESÚS EXNOVA AI</h1>
+<div class="card">
+  <div id="estado">⚪ Datos: sin conectar</div>
+  <small id="actualizado"></small>
+  <div>Cuenta Exnova: <b>no conectada</b> · Saldo: <b>no disponible</b></div>
+  <small>No hay un método oficial para conectarla, así que esta app no pide tu contraseña. Revisa tu saldo en <a href="https://exnova.com" target="_blank" rel="noopener">Exnova</a>.</small>
+</div>
+<div class="card">
+  <div class="fila"><select id="mercado" aria-label="Mercado"></select>
+  <select id="tf" aria-label="Temporalidad"><option value="5">5 segundos</option><option value="10">10 segundos</option><option value="30">30 segundos</option><option value="45">45 segundos</option><option value="60" selected>1 minuto</option></select></div>
+  <div class="fila" style="margin-top:8px"><button id="iniciar">⚡ ANALIZAR</button><button id="detener">Detener</button></div>
+</div>
+<div class="card"><div id="precio">—</div></div>
+<div class="card">
+  <div id="senal">SIN DATOS 🟡</div>
+  <div id="detalle"></div>
+  <ul id="motivos"></ul>
+</div>
+<div class="card">
+  <b>MODO DEMO (saldo ficticio, no es tu cuenta de Exnova)</b>
+  <div id="saldo"></div><div id="marcador"></div>
+  <div class="fila"><label>Monto por operación<input id="monto" type="number" min="1" value="1"></label>
+  <label>Pago %<input id="pago" type="number" min="1" max="100" value="85"></label></div>
+  <label style="display:block;margin:8px 0"><input id="auto" type="checkbox" style="width:auto"> Operar solo en demo con cada señal</label>
+  <div class="fila"><button id="compra">COMPRA ▲</button><button id="venta">VENTA ▼</button></div>
+  <div id="operacion" style="margin-top:8px"></div>
+  <button id="reiniciar" style="margin-top:8px;background:#2e1065">Reiniciar saldo demo</button>
+</div>
+<div class="card"><b>Últimas señales</b><br><small>Calculadas sobre los ticks reales recibidos (incluye velas anteriores a abrir la app). El resultado compara con la vela siguiente.</small><table id="historial"></table></div>
+<div class="card"><b>Velas recientes</b><canvas id="grafico"></canvas></div>
+<small>Precios del proveedor Deriv, no de Exnova: pueden diferir, y no aplican a mercados OTC. La confianza cuenta criterios técnicos de acuerdo; no es probabilidad de ganar. No es asesoría financiera.</small>
+<script>
+const $=i=>document.getElementById(i);
+const icono={COMPRA:'🟢',VENTA:'🔴',ESPERAR:'🟡','SIN DATOS':'🟡'};
+const color={COMPRA:'#22c55e',VENTA:'#ef4444',ESPERAR:'#facc15','SIN DATOS':'#facc15'};
+const hora=t=>new Date(t*1000).toLocaleTimeString('es-CO',{hour12:false});
+let ws=null,activo=false,ultimo=0,reintento;
+// Demo: todo ocurre en este teléfono; nunca se envía ninguna orden.
+const inicial={saldo:100,gano:0,perdio:0,empate:0};
+let demo={...inicial},abierta=null,dato=null,senalUsada=null;
+try{demo={...inicial,...JSON.parse(localStorage.getItem('demo'))}}catch{}
+function verDemo(){
+  $('saldo').textContent='$'+demo.saldo.toFixed(2);
+  const n=demo.gano+demo.perdio;
+  $('marcador').textContent=`Ganadas ${demo.gano} · Perdidas ${demo.perdio} · Empates ${demo.empate}`+(n?` · Acierto ${Math.round(100*demo.gano/n)}%`:'');
+  try{localStorage.setItem('demo',JSON.stringify(demo))}catch{}
+}
+function anular(){if(abierta){abierta=null;$('operacion').textContent='Operación demo anulada: se cortaron o cambiaron los datos.'}dato=null}
+function operar(lado){
+  const monto=+$('monto').value,pago=+$('pago').value/100;
+  if(abierta)return;
+  if(!dato){$('operacion').textContent='Primero toca ANALIZAR y espera datos.';return}
+  if(!(monto>0&&monto<=demo.saldo&&pago>0)){$('operacion').textContent='Revisa el monto, el pago o el saldo demo.';return}
+  abierta={lado,monto,pago,precio:dato.precio,fin:dato.hora_tick+ +$('tf').value};
+  $('operacion').textContent=`${lado} demo abierta a ${abierta.precio}, cierra ${hora(abierta.fin)}`;
+}
+function seguir(d){
+  if(!d.conectado){anular();return}
+  dato=d;
+  if(abierta&&d.hora_tick>=abierta.fin){
+    if(d.hora_tick-abierta.fin>5)anular(),dato=d;
+    else{
+      const dif=(d.precio-abierta.precio)*(abierta.lado==='COMPRA'?1:-1);
+      const valor=dif>0?abierta.monto*abierta.pago:dif<0?-abierta.monto:0;
+      demo.saldo+=valor;demo[dif>0?'gano':dif<0?'perdio':'empate']++;
+      $('operacion').textContent=`${abierta.lado} demo cerrada: ${valor>=0?'+':''}${valor.toFixed(2)}`;
+      abierta=null;verDemo();
+    }
+  }
+  if($('auto').checked&&!abierta&&(d.senal==='COMPRA'||d.senal==='VENTA')&&d.hora_senal!==senalUsada&&d.hora_tick-d.hora_senal<=3){
+    senalUsada=d.hora_senal;operar(d.senal);
+  }
+}
+
+function el(tag,texto,estilo){const e=document.createElement(tag);e.textContent=texto;if(estilo)e.style.color=estilo;return e}
+function sinDatos(motivo){
+  anular();
+  $('estado').textContent='🔴 Datos: '+motivo;$('precio').textContent='—';
+  $('senal').textContent='SIN DATOS 🟡';$('senal').style.color=color['SIN DATOS'];
+  $('detalle').textContent='';$('motivos').replaceChildren();$('historial').replaceChildren();dibujar([]);
+}
+function dibujar(velas){
+  const c=$('grafico'),r=window.devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;
+  c.width=w*r;c.height=h*r;const g=c.getContext('2d');g.scale(r,r);
+  if(!velas.length)return;
+  const max=Math.max(...velas.map(v=>v.h)),min=Math.min(...velas.map(v=>v.l)),paso=w/60;
+  const y=p=>6+(max-p)/(max-min||1)*(h-12);
+  velas.forEach((v,i)=>{const x=i*paso+paso/2,col=v.c>=v.o?'#22c55e':'#ef4444';
+    g.strokeStyle=g.fillStyle=col;g.beginPath();g.moveTo(x,y(v.h));g.lineTo(x,y(v.l));g.stroke();
+    g.fillRect(x-paso*.35,Math.min(y(v.o),y(v.c)),paso*.7,Math.max(1,Math.abs(y(v.o)-y(v.c))))});
+}
+function pintar(d){
+  const mercado=$('mercado').selectedOptions[0].textContent,tf=$('tf').selectedOptions[0].textContent;
+  $('estado').textContent=d.conectado?'🟢 Datos: conectado (Deriv)':'🔴 Datos: sin datos recientes';
+  $('actualizado').textContent=d.hora_tick?'Último dato: '+hora(d.hora_tick):'';
+  $('precio').textContent=d.conectado?d.precio:'—';
+  $('senal').textContent=d.senal+' '+icono[d.senal];$('senal').style.color=color[d.senal];
+  $('detalle').replaceChildren();
+  if(d.senal!=='SIN DATOS'){
+    for(const t of [`${mercado} · ${tf}`,`Hora de la señal: ${hora(d.hora_senal)}`,`Precio de referencia: ${d.precio_referencia}`,`Confianza: ${d.confianza} de 7 criterios`])$('detalle').append(el('div',t));
+  }
+  $('motivos').replaceChildren(...d.motivos.map(m=>el('li',m)));
+  $('historial').replaceChildren(...d.historial.map(s=>{const tr=document.createElement('tr');
+    tr.append(el('td',hora(s.hora)),el('td',s.senal,color[s.senal]),el('td',s.precio),el('td',s.resultado));return tr}));
+  dibujar(d.conectado?d.velas:[]);
+}
+function cerrar(){clearTimeout(reintento);if(ws){ws.onmessage=ws.onclose=null;ws.close();ws=null}}
+function conectar(){
+  cerrar();if(!activo||!$('mercado').value)return;
+  sinDatos('conectando...');$('actualizado').textContent='';ultimo=Date.now();
+  ws=new WebSocket(`${location.protocol==='https:'?'wss':'ws'}://${location.host}/ws?symbol=${$('mercado').value}&tf=${$('tf').value}`);
+  ws.onmessage=e=>{ultimo=Date.now();const d=JSON.parse(e.data);pintar(d);seguir(d)};
+  ws.onclose=()=>{sinDatos('conexión perdida, reintentando...');reintento=setTimeout(conectar,3000)};
+}
+setInterval(()=>{if(activo&&ws&&Date.now()-ultimo>8000)conectar()},2000);
+async function cargarMercados(){
+  try{
+    const r=await fetch('/api/markets'),j=await r.json();
+    if(!r.ok)throw new Error(j.error);
+    $('mercado').replaceChildren(...Object.entries(j).map(([k,v])=>{const o=el('option',v);o.value=k;return o}));
+    return true;
+  }catch(e){sinDatos('no se pudo cargar los mercados ('+e.message+')');return false}
+}
+$('iniciar').onclick=async()=>{if(!$('mercado').value&&!await cargarMercados())return;activo=true;conectar()};
+$('detener').onclick=()=>{activo=false;cerrar();sinDatos('detenido')};
+$('mercado').onchange=$('tf').onchange=conectar;
+$('compra').onclick=()=>operar('COMPRA');
+$('venta').onclick=()=>operar('VENTA');
+$('reiniciar').onclick=()=>{abierta=null;demo={...inicial};$('operacion').textContent='';verDemo()};
+verDemo();
+cargarMercados();
+</script></body></html>
