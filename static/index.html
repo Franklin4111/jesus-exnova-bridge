@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>JESÚS DERIV BOT</title>
+<style>
+*{box-sizing:border-box}
+body{margin:auto;max-width:520px;padding:12px;background:#000;color:#fff;font-family:system-ui,sans-serif}
+h1{font-size:22px;color:#a855f7;text-align:center;margin:4px 0 12px}
+.card{border:1px solid #4c1d95;border-radius:12px;padding:12px;margin-bottom:10px;background:#0b0614}
+select,input,button,.btn{width:100%;font-size:16px;padding:12px;border-radius:10px;border:1px solid #7c3aed;background:#12091f;color:#fff;margin:4px 0}
+button,.btn{border:0;font-weight:700;display:block;text-align:center;text-decoration:none}
+.btn{background:linear-gradient(135deg,#7c3aed,#a855f7)}
+#iniciar{background:linear-gradient(135deg,#15803d,#22c55e)}#detener{background:linear-gradient(135deg,#b91c1c,#ef4444)}
+button:disabled{opacity:.4}
+#saldo{font-size:30px;font-weight:800}
+table{width:100%;border-collapse:collapse}td{padding:5px 2px;border-bottom:1px solid #2e1065}
+small,label{color:#b9a8d6}
+[hidden]{display:none}
+</style></head><body>
+<h1>JESÚS DERIV BOT</h1>
+<div class="card" id="aviso" hidden></div>
+<div class="card" id="entrada">
+  <p>Inicias sesión en la página oficial de Deriv; esta app nunca ve tu contraseña.</p>
+  <a class="btn" href="/login">Conectar mi cuenta Deriv</a>
+</div>
+<div id="panel" hidden>
+  <div class="card">🟢 Conectado · <b>CUENTA DEMO</b> <span id="cuenta"></span><div id="saldo"></div></div>
+  <div class="card">
+    <label>Mercado<select id="simbolo"></select></label>
+    <label>Monto por operación<input id="monto" type="number" step="0.01" min="0.35" value="1"></label>
+    <label>Apagar si la sesión pierde<input id="limite" type="number" step="1" min="1" value="10"></label>
+    <button id="iniciar">⚡ INICIAR BOT DEMO</button><button id="detener">DETENER</button>
+    <small>Operaciones de 5 ticks (unos 5 s). Rondas de 10; la ronda corta a la 2.ª pérdida y a los 30 s empieza otra. Deja la app abierta: si la cierras, el bot se apaga en un minuto.</small>
+  </div>
+  <div class="card"><b id="mensaje">Bot apagado</b><div id="marcador"></div></div>
+  <div class="card"><b>Últimas operaciones</b><table id="historial"></table></div>
+  <button id="salir" style="background:#2e1065">Desconectar</button>
+</div>
+<small>Los índices Volatility los genera Deriv; no son un mercado real y el análisis no garantiza aciertos. Educativo, no asesoría financiera.</small>
+<script>
+const $=i=>document.getElementById(i);
+const aviso=t=>{$('aviso').textContent=t;$('aviso').hidden=!t};
+const error=new URLSearchParams(location.search).get('error');
+async function actualizar(){
+  try{
+    const d=await (await fetch('/api/status')).json();
+    $('panel').hidden=!d.conectado;$('entrada').hidden=d.conectado;
+    if(!d.conectado)return;
+    if(!$('simbolo').options.length)for(const [k,v] of Object.entries(d.mercados)){const o=new Option(v,k);$('simbolo').add(o)}
+    const b=d.bot;
+    $('cuenta').textContent=d.cuenta.id;
+    const saldo=b?.saldo??d.cuenta.saldo;
+    $('saldo').textContent=saldo==null?'Saldo: se muestra al iniciar':`${saldo} ${d.cuenta.moneda}`;
+    $('iniciar').disabled=!!b?.activo;$('detener').disabled=!b?.activo;
+    if(!b)return;
+    $('mensaje').textContent=b.mensaje;
+    $('marcador').textContent=`Ronda ${b.ronda}: ${b.en_ronda}/10 operaciones, ${b.perdidas_ronda}/2 pérdidas · Sesión: ${b.ganadas} ganadas, ${b.perdidas} perdidas, neto ${b.neto.toFixed(2)}`;
+    $('historial').replaceChildren(...b.historial.map(h=>{const tr=document.createElement('tr');
+      for(const t of [`Ronda ${h.ronda}`,h.senal,h.ganancia.toFixed(2)]){const td=document.createElement('td');td.textContent=t;tr.append(td)}
+      tr.lastChild.style.color=h.ganancia>0?'#22c55e':'#ef4444';return tr}));
+  }catch{$('mensaje').textContent='Sin conexión con el servidor';aviso('Sin conexión con el servidor')}
+}
+async function enviar(ruta,cuerpo){
+  const r=await fetch(ruta,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(cuerpo||{})});
+  aviso(r.ok?'':(await r.json()).error);actualizar();
+}
+$('iniciar').onclick=()=>enviar('/api/start',{simbolo:$('simbolo').value,monto:$('monto').value,limite:$('limite').value});
+$('detener').onclick=()=>enviar('/api/stop');
+$('salir').onclick=()=>enviar('/api/logout');
+if(error)aviso(error);
+actualizar();setInterval(actualizar,1000);
+</script></body></html>
