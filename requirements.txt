@@ -1,8 +1,4 @@
 
 fastapi==0.115.12
-uvicorn[standard]==0.34.0
-requests==2.32.3
-httpx
-websockets
-certifi
-git+https://github.com/CassDs/exnovaapi.git
+uvicorn==0.34.0
+websockets==12.0
