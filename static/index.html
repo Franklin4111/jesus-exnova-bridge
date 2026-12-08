@@ -1,359 +1,200 @@
 
-<!doctype html>
+<!DOCTYPE html>
 <html lang="es">
 <head>
-<meta charset="utf-8">
+<meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>JESÚS EXNOVA</title>
+<title>JESUS TWELVE DATA</title>
 
 <style>
 *{box-sizing:border-box}
 body{
- margin:0;background:#090909;color:#f4f4f4;
- font-family:Arial,sans-serif;min-height:100vh;
- display:flex;justify-content:center;align-items:center;padding:18px
+    margin:0;
+    background:#090a12;
+    color:#fff;
+    font-family:Arial,sans-serif;
+    padding:18px;
 }
+.container{max-width:700px;margin:auto}
+h1{color:#bd8aff;text-align:center}
 .panel{
- width:100%;max-width:440px;background:#151515;
- border:1px solid #292929;border-radius:20px;
- padding:23px;box-shadow:0 15px 50px #000
+    background:#151725;
+    border:1px solid #292d43;
+    border-radius:14px;
+    padding:18px;
+    margin:15px 0;
 }
-h1{text-align:center;letter-spacing:2px;margin:0;color:#fff;font-size:27px}
-.sub{text-align:center;color:#999;font-size:11px;letter-spacing:2px;margin:8px 0 24px}
-label{display:block;color:#aaa;font-size:13px;margin:14px 0 8px}
-select,input,button{
- width:100%;padding:14px;border-radius:11px;font-size:15px
+.status{color:#ffb84d}
+.green{color:#35df91}
+.red{color:#ff526c}
+select{
+    width:100%;
+    padding:14px;
+    border-radius:9px;
+    background:#22263a;
+    color:white;
+    border:1px solid #414762;
+    font-size:16px;
 }
-select,input{
- background:#222;color:white;border:1px solid #393939
+.signal{
+    font-size:30px;
+    font-weight:bold;
+    text-align:center;
+    padding:22px 5px;
 }
-button{
- background:#d71920;color:white;border:0;font-weight:bold;
- cursor:pointer;margin-top:12px
-}
-button:disabled{opacity:.55;cursor:wait}
-.secondary{background:#292929;border:1px solid #444}
-.result{
- margin-top:18px;border:1px solid #333;background:#101010;
- border-radius:14px;padding:25px 12px;text-align:center;
- min-height:112px;display:flex;align-items:center;
- justify-content:center;flex-direction:column
-}
-#signal{font-size:29px;font-weight:800;letter-spacing:1px}
-.buy{color:#27d17f}
-.sell{color:#ff5555}
-.wait{color:#f0c45a}
-#details{
- color:#aaa;font-size:12px;margin-top:12px;
- text-align:center;line-height:1.6
-}
-#status{
- font-size:12px;color:#888;text-align:center;
- margin-top:16px;line-height:1.6
-}
-.info{
- display:flex;justify-content:space-between;gap:10px;
- margin-top:14px;padding:12px;background:#101010;
- border:1px solid #292929;border-radius:10px;
- color:#aaa;font-size:12px
-}
-.info strong{color:#eee}
-.connection{
- margin-top:24px;padding-top:18px;
- border-top:1px solid #333
-}
-.connection h2{
- font-size:15px;text-align:center;letter-spacing:1px;
- margin:0 0 8px
-}
-.small{font-size:11px;color:#777;line-height:1.5;text-align:center}
-.hidden{display:none!important}
-.note{
- font-size:11px;color:#777;text-align:center;
- line-height:1.5;margin-top:18px
+.price{font-size:25px;text-align:center}
+.small{color:#aeb3c7;font-size:13px}
+table{width:100%;border-collapse:collapse}
+td,th{
+    padding:9px;
+    border-bottom:1px solid #303448;
+    text-align:left;
+    font-size:13px;
 }
 </style>
 </head>
 
 <body>
-<main class="panel">
+<div class="container">
 
-<h1>JESÚS EXNOVA</h1>
-<div class="sub">MARKET INTELLIGENCE · READ ONLY</div>
+<h1>JESUS TWELVE DATA</h1>
 
-<label for="market">Selecciona el mercado</label>
-<select id="market">
- <option value="EURUSD">EUR/USD</option>
- <option value="GBPUSD">GBP/USD</option>
- <option value="EURJPY">EUR/JPY</option>
-</select>
-
-<button id="analyze">ANALIZAR AHORA</button>
-
-<section class="result">
- <div id="signal" class="wait">ESPERAR</div>
- <div id="details">Conecta tu cuenta para consultar las velas.</div>
-</section>
-
-<div class="info">
- <span>Temporalidad</span>
- <strong>5 segundos</strong>
+<div class="panel">
+    <div>Conexión: <strong id="connection" class="status">CONECTANDO...</strong></div>
+    <p class="small">Datos recibidos directamente de Twelve Data</p>
 </div>
 
-<div class="info">
- <span>Última vela</span>
- <strong id="candleAge">Sin datos</strong>
+<div class="panel">
+    <label>Seleccionar mercado</label>
+    <br><br>
+    <select id="symbol">
+        <option>EUR/USD</option>
+        <option>GBP/USD</option>
+        <option>USD/JPY</option>
+        <option>AUD/USD</option>
+        <option>BTC/USD</option>
+        <option>ETH/USD</option>
+        <option>XAU/USD</option>
+    </select>
+
+    <p class="small">Intervalo de agrupación: 5 segundos</p>
+    <div class="price" id="price">Esperando precio...</div>
+    <div class="small" id="freshness">Sin datos todavía</div>
 </div>
 
-<div id="status">Desconectado de Exnova</div>
-
-<section class="connection" id="connectionPanel">
- <h2>CONEXIÓN EXNOVA</h2>
- <p class="small">
- Introduce tus datos únicamente si estás en la dirección HTTPS de tu aplicación.
- </p>
-
- <form id="connectForm">
-  <label for="email">Correo de Exnova</label>
-  <input id="email" type="email" autocomplete="username"
-   placeholder="Tu correo" required>
-
-  <label for="password">Contraseña</label>
-  <input id="password" type="password"
-   autocomplete="current-password" placeholder="Tu contraseña" required>
-
-  <button id="connectButton" type="submit">CONECTAR CUENTA</button>
- </form>
-</section>
-
-<section id="connectedPanel" class="connection hidden">
- <h2>CUENTA CONECTADA</h2>
- <p class="small">Conexión activa para consultar datos del mercado.</p>
- <button id="disconnectButton" class="secondary">DESCONECTAR</button>
-</section>
-
-<div class="note">
- Análisis informativo basado en velas recibidas de Exnova.
- No garantiza resultados ni ejecuta operaciones.
+<div class="panel">
+    <div class="small">SEÑAL DEL MERCADO</div>
+    <div class="signal" id="signal">ESPERAR</div>
+    <div id="reason" class="small" style="text-align:center">
+        Esperando datos suficientes
+    </div>
+    <p id="indicators" class="small"></p>
 </div>
 
-</main>
+<div class="panel">
+    <h3>Velas recientes</h3>
+    <table>
+        <thead>
+            <tr>
+                <th>Hora</th>
+                <th>Apertura</th>
+                <th>Máximo</th>
+                <th>Mínimo</th>
+                <th>Cierre</th>
+            </tr>
+        </thead>
+        <tbody id="candleRows"></tbody>
+    </table>
+</div>
+
+<p class="small">
+Las señales son análisis informativos, no garantías de beneficio.
+Las velas se forman únicamente con precios recibidos.
+</p>
+
+</div>
 
 <script>
-const $ = id => document.getElementById(id);
+const symbolSelect = document.getElementById("symbol");
 
-let connected = false;
-let polling = false;
-let pollTimer = null;
-
-function showSignal(signal, details){
- const el = $("signal");
-
- const normalized = String(signal || "WAIT").toUpperCase();
-
- if(normalized === "CALL" || normalized === "COMPRAR"){
-  el.textContent = "COMPRAR";
-  el.className = "buy";
- }else if(normalized === "PUT" || normalized === "VENDER"){
-  el.textContent = "VENDER";
-  el.className = "sell";
- }else{
-  el.textContent = "ESPERAR";
-  el.className = "wait";
- }
-
- $("details").textContent = details || "Esperando confirmación del mercado.";
+function formatPrice(value){
+    return Number(value).toFixed(6);
 }
 
-function setConnection(value){
- connected = value;
+async function update(){
+    const symbol = symbolSelect.value;
 
- $("connectionPanel").classList.toggle("hidden", value);
- $("connectedPanel").classList.toggle("hidden", !value);
+    try{
+        const stateResponse = await fetch("/api/state");
+        const state = await stateResponse.json();
 
- if(!value){
-  $("signal").textContent = "ESPERAR";
-  $("signal").className = "wait";
-  $("details").textContent = "Conecta tu cuenta para consultar las velas.";
-  $("candleAge").textContent = "Sin datos";
- }
+        const connection = document.getElementById("connection");
+        connection.textContent = state.connection;
+
+        connection.className = state.connected ? "green" : "status";
+
+        const item = state.prices[symbol];
+
+        if(item){
+            document.getElementById("price").textContent =
+                formatPrice(item.price);
+
+            document.getElementById("freshness").textContent =
+                item.fresh
+                ? "Precio reciente · " + item.age_seconds + " segundos"
+                : "Precio atrasado · " + item.age_seconds + " segundos";
+        }else{
+            document.getElementById("price").textContent =
+                "Esperando precio...";
+            document.getElementById("freshness").textContent =
+                "Todavía no se reciben datos para este mercado";
+        }
+
+        const response = await fetch(
+            "/api/candles?symbol=" + encodeURIComponent(symbol) + "&count=30"
+        );
+
+        const data = await response.json();
+
+        const signal = data.analysis.signal;
+        const signalElement = document.getElementById("signal");
+
+        signalElement.textContent = signal;
+        signalElement.className = "signal " +
+            (signal === "COMPRAR" ? "green" :
+             signal === "VENDER" ? "red" : "");
+
+        document.getElementById("reason").textContent =
+            data.analysis.reason || "";
+
+        document.getElementById("indicators").textContent =
+            data.analysis.rsi !== undefined
+            ? "RSI: " + data.analysis.rsi +
+              " | EMA 9: " + data.analysis.ema9 +
+              " | EMA 21: " + data.analysis.ema21
+            : "";
+
+        const rows = data.candles.slice(-12).reverse();
+
+        document.getElementById("candleRows").innerHTML =
+            rows.map(c => `
+                <tr>
+                    <td>${new Date(c.time * 1000).toLocaleTimeString()}</td>
+                    <td>${formatPrice(c.open)}</td>
+                    <td>${formatPrice(c.high)}</td>
+                    <td>${formatPrice(c.low)}</td>
+                    <td>${formatPrice(c.close)}</td>
+                </tr>
+            `).join("");
+
+    }catch(error){
+        document.getElementById("connection").textContent =
+            "ERROR DE CONEXIÓN";
+    }
 }
 
-async function readStatus(){
- try{
-  const res = await fetch("/api/status", {cache:"no-store"});
-  const data = await res.json();
-
-  if(!res.ok) return;
-
-  const isConnected =
-   data.connected === true ||
-   data.status === "connected" ||
-   data.connection === "connected";
-
-  if(isConnected && !connected){
-   setConnection(true);
-   $("status").textContent = "Conectado a Exnova";
-   startPolling();
-  }else if(!isConnected && connected){
-   setConnection(false);
-   stopPolling();
-   $("status").textContent = "Desconectado de Exnova";
-  }
- }catch(err){
-  $("status").textContent = "No se pudo consultar el estado de conexión.";
- }
-}
-
-async function connectAccount(event){
- event.preventDefault();
-
- const email = $("email").value.trim();
- const password = $("password").value;
-
- if(!email || !password) return;
-
- const btn = $("connectButton");
- btn.disabled = true;
- btn.textContent = "CONECTANDO...";
-
- try{
-  const res = await fetch("/api/connect", {
-   method:"POST",
-   headers:{"Content-Type":"application/json"},
-   body:JSON.stringify({email,password})
-  });
-
-  const data = await res.json();
-
-  if(!res.ok){
-   throw new Error(data.detail || "No se pudo conectar.");
-  }
-
-  $("connectForm").reset();
-  $("email").value = "";
-  $("password").value = "";
-
-  setConnection(true);
-  $("status").textContent = "Conexión establecida con Exnova";
-  startPolling();
-  await analyzeMarket();
-
- }catch(err){
-  $("status").textContent = "Error de conexión: " + err.message;
- }finally{
-  btn.disabled = false;
-  btn.textContent = "CONECTAR CUENTA";
- }
-}
-
-async function disconnectAccount(){
- const btn = $("disconnectButton");
- btn.disabled = true;
- btn.textContent = "DESCONECTANDO...";
-
- try{
-  const res = await fetch("/api/disconnect", {method:"POST"});
-  const data = await res.json();
-
-  if(!res.ok){
-   throw new Error(data.detail || "No se pudo desconectar.");
-  }
-
-  stopPolling();
-  setConnection(false);
-  $("status").textContent = "Cuenta desconectada.";
-
- }catch(err){
-  $("status").textContent = "Error al desconectar: " + err.message;
- }finally{
-  btn.disabled = false;
-  btn.textContent = "DESCONECTAR";
- }
-}
-
-async function analyzeMarket(){
- if(!connected || polling) return;
-
- polling = true;
- const btn = $("analyze");
- btn.disabled = true;
- btn.textContent = "ANALIZANDO...";
-
- try{
-  const asset = $("market").value;
-  const url = "/api/candles?asset=" +
-   encodeURIComponent(asset) + "&timeframe=5&count=100";
-
-  const res = await fetch(url, {cache:"no-store"});
-  const data = await res.json();
-
-  if(!res.ok){
-   throw new Error(data.detail || "No se pudieron recibir las velas.");
-  }
-
-  const analysis = data.analysis || {};
-  const signal = analysis.signal || "WAIT";
-
-  const age = data.lastCandleAgeSeconds;
-
-  if(typeof age === "number"){
-   $("candleAge").textContent = age.toFixed(1) + " s";
-  }else{
-   $("candleAge").textContent = "No disponible";
-  }
-
-  const reason = analysis.reason || analysis.label || "Análisis recibido.";
-  const score = analysis.score;
-
-  let detail = asset + " · " + reason;
-
-  if(score !== undefined && score !== null){
-   detail += " · Confirmación: " + score;
-  }
-
-  showSignal(signal, detail);
-
-  if(typeof age === "number" && age > 15){
-   $("status").textContent = "Datos antiguos: esperando velas recientes.";
-  }else{
-   $("status").textContent =
-    "Conectado · Actualizado: " + new Date().toLocaleTimeString();
-  }
-
- }catch(err){
-  showSignal("WAIT", err.message);
-  $("status").textContent = "No se pudo actualizar el análisis.";
- }finally{
-  polling = false;
-  btn.disabled = false;
-  btn.textContent = "ANALIZAR AHORA";
- }
-}
-
-function startPolling(){
- stopPolling();
- analyzeMarket();
- pollTimer = setInterval(analyzeMarket, 5000);
-}
-
-function stopPolling(){
- if(pollTimer){
-  clearInterval(pollTimer);
-  pollTimer = null;
- }
-}
-
-$("connectForm").addEventListener("submit", connectAccount);
-$("disconnectButton").addEventListener("click", disconnectAccount);
-$("analyze").addEventListener("click", analyzeMarket);
-
-$("market").addEventListener("change", ()=>{
- if(connected) analyzeMarket();
-});
-
-readStatus();
-setInterval(readStatus, 10000);
+update();
+setInterval(update, 1000);
 </script>
 </body>
 </html>
