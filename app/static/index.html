@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#05070f">
+<meta name="color-scheme" content="dark">
+<title>NEXUS AI · Radar de mercado</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+
+<!-- ============ LOGIN ============ -->
+<div id="login" class="overlay">
+  <canvas id="bg" aria-hidden="true"></canvas>
+  <form class="login-card glass" id="login-form" autocomplete="off">
+    <div class="logo big"><span class="logo-mark"></span>NEXUS<b>AI</b></div>
+    <p class="muted">Radar de mercado con inteligencia artificial</p>
+    <input id="pw" type="password" placeholder="Contraseña de la app" autocomplete="current-password" required>
+    <button class="btn primary wide" type="submit">Entrar</button>
+    <div id="login-err" class="err"></div>
+  </form>
+</div>
+
+<!-- ============ APP ============ -->
+<div id="app" hidden>
+  <div id="real-banner" class="real-banner" hidden>⚠ CUENTA REAL · dinero de verdad en juego</div>
+  <header class="topbar">
+    <div class="logo"><span class="logo-mark"></span>NEXUS<b>AI</b></div>
+    <div class="top-right">
+      <span id="pill-conn" class="pill off">sin conexión</span>
+      <span id="pill-src" class="pill">—</span>
+      <div class="bal"><small>Saldo</small><b id="bal">—</b></div>
+    </div>
+  </header>
+
+  <main>
+    <!-- ============ RADAR ============ -->
+    <section id="tab-radar" class="tab active">
+      <div class="card hero glass">
+        <canvas id="core"></canvas>
+        <div class="hero-over">
+          <div class="hero-top">
+            <button id="asset-btn" class="chip asset" type="button">—</button>
+            <div class="price"><small>Precio</small><b id="price">—</b></div>
+          </div>
+          <div class="hero-mid">
+            <div id="sig-label" class="sig-label">CONECTA UNA CUENTA</div>
+            <div id="sig-prob" class="sig-prob">—</div>
+            <div id="sig-sub" class="sig-sub">Entra en la pestaña Cuenta y pulsa el simulador para probar</div>
+          </div>
+          <div class="hero-bot">
+            <div class="ring" id="ring"><svg viewBox="0 0 36 36"><circle class="rb" cx="18" cy="18" r="15.5"/><circle id="ring-fg" class="rf" cx="18" cy="18" r="15.5"/></svg><b id="ring-t">--</b></div>
+            <small class="muted">próxima vela</small>
+          </div>
+        </div>
+      </div>
+
+      <div class="card glass" id="sig-card">
+        <div class="probbar" aria-label="Probabilidad de bajar o subir">
+          <div class="pb-down" id="pb-down"></div><div class="pb-up" id="pb-up"></div><i id="pb-mark"></i>
+        </div>
+        <div class="pb-lbl"><span class="red">▼ BAJA <b id="pd-v">—</b></span><span class="green"><b id="pu-v">—</b> SUBE ▲</span></div>
+        <div class="metrics">
+          <div class="m"><small>Prob. de ganar</small><b id="m-pwin">—</b></div>
+          <div class="m"><small>Equilibrio payout</small><b id="m-be">—</b></div>
+          <div class="m"><small>Valor esperado</small><b id="m-ev">—</b></div>
+          <div class="m"><small>Grado</small><b id="m-grade">—</b></div>
+          <div class="m"><small>Régimen</small><b id="m-regime">—</b></div>
+          <div class="m"><small>Payout</small><b id="m-payout">—</b></div>
+        </div>
+        <div id="honesty" class="honesty"></div>
+        <div id="reasons" class="reasons"></div>
+        <div class="manual-row">
+          <button id="btn-call" class="btn call" type="button">▲ CALL</button>
+          <button id="btn-put" class="btn put" type="button">▼ PUT</button>
+        </div>
+        <div id="pending" class="pending" hidden></div>
+        <p class="tiny muted">Botones manuales: operan con el stake y la expiración de la pestaña Auto.</p>
+      </div>
+
+      <div class="card glass">
+        <div class="card-h"><h3>Escáner de mercados</h3><small class="muted" id="scan-note">ordenado por valor esperado</small></div>
+        <div id="scanner" class="scanner"></div>
+      </div>
+    </section>
+
+    <!-- ============ MERCADO 3D ============ -->
+    <section id="tab-3d" class="tab">
+      <div class="card glass market-card">
+        <div class="card-h"><h3>Mercado 3D</h3><small class="muted">arrastra para girar</small></div>
+        <div class="canvas-wrap">
+          <canvas id="market"></canvas>
+          <div class="mk-labels"><span id="mk-hi">—</span><span id="mk-lo">—</span></div>
+        </div>
+        <div id="mk-chips" class="chips"></div>
+        <div class="legend"><i class="g"></i> vela alcista <i class="r"></i> vela bajista <i class="c"></i> pronóstico IA</div>
+      </div>
+    </section>
+
+    <!-- ============ AUTO ============ -->
+    <section id="tab-auto" class="tab">
+      <div class="card glass">
+        <div class="seg" id="seg-mode">
+          <button data-mode="manual" type="button">Manual · señales</button>
+          <button data-mode="auto" type="button">Automático</button>
+        </div>
+        <button id="btn-pilot" class="btn pilot" type="button">▶ INICIAR PILOTO</button>
+        <div id="pilot-status" class="status-line">Detenido</div>
+        <div class="dots" id="dots"></div>
+        <div class="tiles">
+          <div class="tile"><small>Ganadas</small><b id="t-w" class="green">0</b></div>
+          <div class="tile"><small>Perdidas</small><b id="t-l" class="red">0</b></div>
+          <div class="tile"><small>P/L sesión</small><b id="t-pnl">0.00</b></div>
+          <div class="tile"><small>Acierto</small><b id="t-wr">—</b></div>
+        </div>
+        <div class="tiny muted" id="shadow-line"></div>
+      </div>
+
+      <div class="card glass">
+        <div class="card-h"><h3>Ajustes del piloto</h3></div>
+        <div class="grid2">
+          <label>Stake (USD)<input id="s-stake" type="number" min="1" step="1" inputmode="decimal"></label>
+          <label>Expiración<select id="s-expiry"></select></label>
+          <label>Operaciones por ronda<input id="s-ops" type="number" min="1" max="200" inputmode="numeric"></label>
+          <label>Se detiene con (pérdidas)<input id="s-maxloss" type="number" min="1" max="50" inputmode="numeric"></label>
+          <label>Pausa entre rondas (s)<input id="s-restart" type="number" min="0" max="600" inputmode="numeric"></label>
+          <label>Límite pérdida sesión (USD)<input id="s-sessloss" type="number" min="1" inputmode="decimal"></label>
+          <label>Payout mínimo (%)<input id="s-minpayout" type="number" min="0" max="100" inputmode="numeric"></label>
+          <label>Pausa entre ops (s)<input id="s-cooldown" type="number" min="0" max="120" inputmode="numeric"></label>
+        </div>
+        <label class="range">Ventaja mínima para dar señal: <b id="s-edge-v">3.0%</b> sobre 50%
+          <input id="s-edge" type="range" min="0" max="12" step="0.5"></label>
+        <div class="toggles">
+          <label class="tg"><input id="s-autopick" type="checkbox"><span></span>El bot elige el mercado más rentable</label>
+          <label class="tg"><input id="s-autocont" type="checkbox"><span></span>Si la ronda sale bien, seguir con otra</label>
+          <label class="tg"><input id="s-otc" type="checkbox"><span></span>Incluir mercados OTC</label>
+        </div>
+      </div>
+
+      <div class="card glass">
+        <div class="card-h"><h3>Operaciones</h3><small class="muted" id="rounds-note"></small></div>
+        <div id="history" class="history"></div>
+      </div>
+      <div class="card glass">
+        <div class="card-h"><h3>Registro</h3></div>
+        <div id="log" class="log"></div>
+      </div>
+    </section>
+
+    <!-- ============ CHAT ============ -->
+    <section id="tab-chat" class="tab">
+      <div class="card glass chat-card">
+        <div class="card-h"><h3>Analista NEXUS</h3><small class="muted" id="chat-engine">analista local</small></div>
+        <div id="msgs" class="msgs"></div>
+        <div class="quick" id="quick">
+          <button type="button">¿Qué señal hay ahora?</button>
+          <button type="button">¿Cómo voy en la sesión?</button>
+          <button type="button">¿Cuál es el mejor mercado?</button>
+          <button type="button">Explícame el riesgo</button>
+        </div>
+        <form id="chat-form" class="chat-in" autocomplete="off">
+          <input id="chat-text" type="text" placeholder="Pregúntale a NEXUS…" maxlength="600">
+          <button class="btn primary" type="submit" aria-label="Enviar">➤</button>
+        </form>
+      </div>
+    </section>
+
+    <!-- ============ CUENTA ============ -->
+    <section id="tab-account" class="tab">
+      <div class="card glass">
+        <div class="card-h"><h3>Conexión</h3></div>
+        <div class="seg" id="seg-source">
+          <button data-src="sim" type="button">🧪 Simulador</button>
+          <button data-src="pocket" type="button">PocketOption</button>
+        </div>
+        <div id="po-box" hidden>
+          <div class="seg" id="seg-acc">
+            <button data-acc="demo" type="button">Demo</button>
+            <button data-acc="real" type="button">Real</button>
+          </div>
+          <label class="full">SSID de PocketOption
+            <textarea id="ssid" rows="3" placeholder='42["auth",{"session":"...","isDemo":1,"uid":123456,"platform":2}]' spellcheck="false"></textarea>
+          </label>
+          <div id="real-box" hidden>
+            <label class="full">Para operar en REAL escribe: <b id="real-phrase">OPERAR REAL</b>
+              <input id="real-confirm" type="text" autocomplete="off" autocapitalize="characters"></label>
+            <p class="tiny warn" id="real-note"></p>
+          </div>
+          <details class="how">
+            <summary>¿Cómo obtengo el SSID?</summary>
+            <ol>
+              <li>Entra a PocketOption en el navegador del computador (sesión iniciada).</li>
+              <li>Abre las herramientas de desarrollador (F12) → pestaña <b>Network</b> → filtro <b>WS</b>.</li>
+              <li>Recarga la página, abre la conexión websocket y copia el mensaje enviado que empieza con <code>42["auth",…</code>.</li>
+              <li>Pégalo aquí. Se guarda solo en memoria del servidor, nunca en disco.</li>
+            </ol>
+          </details>
+        </div>
+        <button id="btn-connect" class="btn primary wide" type="button">Conectar</button>
+        <div id="conn-msg" class="status-line"></div>
+      </div>
+      <div class="card glass">
+        <div class="card-h"><h3>Seguridad</h3></div>
+        <ul class="safe">
+          <li>Empieza SIEMPRE en demo. Prueba varios días antes de pensar en real.</li>
+          <li>La cuenta real está <b>bloqueada</b> en el servidor hasta que tú pongas <code>ALLOW_REAL=1</code>.</li>
+          <li>Ninguna IA acierta siempre. La app te muestra el equilibrio del payout y cuánto acierta el modelo en datos que no vio.</li>
+          <li>Opciones binarias pueden hacerte perder todo lo que arriesgues. Usa solo dinero que puedas perder.</li>
+        </ul>
+        <button id="btn-logout" class="btn ghost wide" type="button">Cerrar sesión</button>
+      </div>
+    </section>
+  </main>
+
+  <nav class="tabbar">
+    <button data-tab="radar" class="on" type="button"><i>◉</i><span>Radar</span></button>
+    <button data-tab="3d" type="button"><i>◈</i><span>3D</span></button>
+    <button data-tab="auto" type="button"><i>⚡</i><span>Auto</span></button>
+    <button data-tab="chat" type="button"><i>✦</i><span>Chat</span></button>
+    <button data-tab="account" type="button"><i>☰</i><span>Cuenta</span></button>
+  </nav>
+</div>
+
+<!-- selector de activos -->
+<div id="sheet" class="sheet" hidden>
+  <div class="sheet-bg"></div>
+  <div class="sheet-body glass"><div class="card-h"><h3>Elegir activo</h3><button id="sheet-x" class="chip" type="button">Cerrar</button></div><div id="sheet-list" class="scanner"></div></div>
+</div>
+<div id="toast" class="toast" hidden></div>
+
+<script src="/static/app.js"></script>
+</body>
+</html>
