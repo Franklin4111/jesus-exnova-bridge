@@ -1,126 +1,387 @@
-"""JESÚS EXNOVA AI: servidor FastAPI. Solo analiza; no entra a cuentas ni opera."""
+
+"""
+JESÚS EXNOVA AI
+Fuente de datos: IQ Option
+Modo: SOLO LECTURA
+No ejecuta operaciones ni envía órdenes.
+"""
+
 import asyncio
-import json
 import os
 import time
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse
-from websockets.asyncio.client import connect
 
-from engine import analizar, construir_velas, ultimas_senales
+from iqoptionapi.aio import AsyncIQOption
+from iqoptionapi.constants import ACTIVES
 
-DERIV_URL = os.getenv("DERIV_WS_URL", "wss://api.derivws.com/trading/v1/options/ws/public")
+from engine import analizar, ultimas_senales
+
+
+# --------------------------------------------------
+# CONFIGURACIÓN
+# --------------------------------------------------
+
+IQ_EMAIL = os.getenv("IQOPTION_EMAIL", "").strip()
+IQ_PASSWORD = os.getenv("IQOPTION_PASSWORD", "").strip()
+
 TEMPORALIDADES = (5, 10, 30, 45, 60)
 SEGUNDOS_ATRASO = 15
-PREFERIDOS = ["EURUSD", "GBPUSD", "USDJPY", "EURJPY", "AUDUSD", "USDCAD", "USDCHF",
-              "NZDUSD", "GBPJPY", "EURGBP", "XAUUSD"]
+
+PREFERIDOS = [
+    "EURUSD", "GBPUSD", "USDJPY", "EURJPY",
+    "AUDUSD", "USDCAD", "USDCHF", "NZDUSD",
+    "GBPJPY", "EURGBP", "XAUUSD"
+]
+
 INDEX = Path(__file__).parent / "static" / "index.html"
 
-app = FastAPI(title="JESÚS EXNOVA AI")
-_mercados: dict[str, str] = {}
+cliente = None
+conexion_lock = asyncio.Lock()
+
+app_error = "Esperando configuración de IQ Option..."
 
 
-async def obtener_mercados():
-    """Hasta 20 mercados que el proveedor dice tener (forex y metales)."""
-    if _mercados:
-        return _mercados
-    async with connect(DERIV_URL, open_timeout=10, max_size=None) as ws:
-        await ws.send(json.dumps({"active_symbols": "brief"}))
-        msg = json.loads(await asyncio.wait_for(ws.recv(), 15))
-    if "error" in msg:
-        raise RuntimeError(msg["error"].get("message", "error del proveedor"))
-    hallados = {}
-    for s in msg.get("active_symbols", []):
-        codigo = s.get("underlying_symbol") or s.get("symbol") or ""
-        if codigo.startswith("frx"):
-            hallados[codigo] = s.get("underlying_symbol_name") or s.get("display_name") or codigo[3:]
+# --------------------------------------------------
+# CONEXIÓN IQ OPTION
+# --------------------------------------------------
 
-    def orden(codigo):
-        par = codigo[3:]
-        return (PREFERIDOS.index(par) if par in PREFERIDOS else len(PREFERIDOS), par)
+async def conectar_iq():
+    global cliente, app_error
 
-    _mercados.update({c: hallados[c] for c in sorted(hallados, key=orden)[:20]})
-    if not _mercados:
-        raise RuntimeError("el proveedor no devolvió mercados")
-    return _mercados
+    async with conexion_lock:
 
+        if cliente is not None:
+            return cliente
+
+        if not IQ_EMAIL or not IQ_PASSWORD:
+            app_error = (
+                "Faltan IQOPTION_EMAIL e IQOPTION_PASSWORD "
+                "en las variables de Railway."
+            )
+            raise RuntimeError(app_error)
+
+        nuevo = AsyncIQOption(
+            IQ_EMAIL,
+            IQ_PASSWORD
+        )
+
+        try:
+            await nuevo.connect()
+
+            cliente = nuevo
+            app_error = ""
+
+            return cliente
+
+        except Exception as e:
+            try:
+                await nuevo.close()
+            except Exception:
+                pass
+
+            cliente = None
+            app_error = f"No se pudo conectar con IQ Option: {e}"
+
+            raise RuntimeError(app_error)
+
+
+async def desconectar_iq():
+    global cliente
+
+    async with conexion_lock:
+        if cliente is not None:
+            try:
+                await cliente.close()
+            except Exception:
+                pass
+
+            cliente = None
+
+
+async def reiniciar_conexion():
+    await desconectar_iq()
+    return await conectar_iq()
+
+
+# --------------------------------------------------
+# MERCADOS
+# --------------------------------------------------
+
+def obtener_mercados():
+    disponibles = {}
+
+    forex = []
+
+    for simbolo in ACTIVES:
+        # Pares de divisas y metales.
+        if simbolo.endswith("-OTC"):
+            continue
+
+        if (
+            len(simbolo) == 6
+            and simbolo.isalpha()
+        ) or simbolo in ("XAUUSD", "XAGUSD"):
+
+            forex.append(simbolo)
+
+    ordenados = sorted(
+        forex,
+        key=lambda x: (
+            PREFERIDOS.index(x)
+            if x in PREFERIDOS
+            else len(PREFERIDOS),
+            x
+        )
+    )
+
+    for simbolo in ordenados[:20]:
+        disponibles[simbolo] = simbolo
+
+    return disponibles
+
+
+# --------------------------------------------------
+# CONVERSIÓN DE VELAS IQ OPTION
+# --------------------------------------------------
+
+def normalizar_velas(datos):
+    resultado = []
+
+    for vela in datos:
+
+        try:
+            inicio = int(
+                vela.get("from")
+                or vela.get("at")
+                or 0
+            )
+
+            apertura = float(vela["open"])
+            cierre = float(vela["close"])
+
+            minimo = float(
+                vela.get("min", min(apertura, cierre))
+            )
+
+            maximo = float(
+                vela.get("max", max(apertura, cierre))
+            )
+
+            if inicio <= 0:
+                continue
+
+            resultado.append({
+                "t": inicio,
+                "o": apertura,
+                "h": maximo,
+                "l": minimo,
+                "c": cierre
+            })
+
+        except (KeyError, TypeError, ValueError):
+            continue
+
+    resultado.sort(key=lambda x: x["t"])
+
+    # Eliminar duplicados conservando la última versión.
+    unicas = {}
+
+    for vela in resultado:
+        unicas[vela["t"]] = vela
+
+    return list(unicas.values())
+
+
+# --------------------------------------------------
+# FEED IQ OPTION
+# --------------------------------------------------
 
 class Feed:
-    """Ticks de un mercado, tal como llegan del proveedor."""
 
     def __init__(self):
-        self.ticks: list[tuple[int, float]] = []
+        self.velas = []
+        self.precio = None
+        self.hora_tick = None
         self.conectado = False
-        self.error = "Conectando con el proveedor..."
+        self.error = "Conectando con IQ Option..."
 
-    def procesar(self, msg):
-        if "error" in msg:
-            raise RuntimeError(msg["error"].get("message", "error del proveedor"))
-        if msg.get("msg_type") == "history":
-            h = msg["history"]
-            self.ticks = [(int(t), float(p)) for t, p in zip(h["times"], h["prices"])]
-        elif msg.get("msg_type") == "tick":
-            t = (int(msg["tick"]["epoch"]), float(msg["tick"]["quote"]))
-            if not self.ticks or t[0] >= self.ticks[-1][0]:
-                self.ticks.append(t)
-                del self.ticks[:-8000]
-        else:
-            return
-        self.conectado, self.error = True, ""
+    async def actualizar(self, simbolo, tf):
 
-    async def correr(self, simbolo):
+        api = await conectar_iq()
+
+        datos = await api.get_candles(
+            active=simbolo,
+            size=tf,
+            count=500,
+            endtime=int(time.time()),
+            timeout=12
+        )
+
+        velas = normalizar_velas(datos)
+
+        if not velas:
+            raise RuntimeError(
+                "IQ Option no devolvió velas para este mercado."
+            )
+
+        ultima = velas[-1]
+
+        self.velas = velas[-800:]
+        self.precio = ultima["c"]
+
+        # "at" puede indicar la actualización de la vela.
+        # Si no viene, usamos el inicio de la última vela.
+        ultima_original = datos[-1]
+
+        marca = (
+            ultima_original.get("at")
+            or ultima_original.get("to")
+            or ultima["t"] + tf
+        )
+
+        self.hora_tick = int(float(marca))
+
+        self.conectado = True
+        self.error = ""
+
+    async def correr(self, simbolo, tf):
+
         espera = 2
+
         while True:
+
             try:
-                async with connect(DERIV_URL, open_timeout=10, max_size=None) as ws:
-                    await ws.send(json.dumps({"ticks_history": simbolo, "end": "latest",
-                                              "count": 5000, "style": "ticks", "subscribe": 1}))
-                    while True:
-                        try:
-                            crudo = await asyncio.wait_for(ws.recv(), 20)
-                        except asyncio.TimeoutError:
-                            await ws.send(json.dumps({"ping": 1}))
-                            crudo = await asyncio.wait_for(ws.recv(), 10)
-                        self.procesar(json.loads(crudo))
-                        espera = 2
+                await self.actualizar(simbolo, tf)
+                espera = 2
+
             except asyncio.CancelledError:
                 raise
-            except Exception as e:  # se informa en pantalla y se reintenta
-                self.conectado = False
-                self.error = f"Sin conexión con el proveedor: {e}"
-            await asyncio.sleep(espera)
-            espera = min(espera * 2, 60)
 
+            except Exception as e:
+
+                self.conectado = False
+                self.error = str(e)
+
+                # Intentar recuperar la sesión.
+                try:
+                    await reiniciar_conexion()
+                except Exception as error:
+                    self.error = str(error)
+
+                await asyncio.sleep(espera)
+                espera = min(espera * 2, 30)
+
+            await asyncio.sleep(2)
+
+
+# --------------------------------------------------
+# ANÁLISIS
+# --------------------------------------------------
 
 def estado(feed, tf, ahora, con_historial=True):
-    """Lo que se envía al teléfono."""
-    velas = construir_velas(feed.ticks, tf)
-    # La primera vela puede venir incompleta y la última puede estar formándose.
-    cerradas = [v for v in velas[1:] if v["t"] + tf <= ahora]
-    precio, hora_tick = (feed.ticks[-1][1], feed.ticks[-1][0]) if feed.ticks else (None, None)
-    atrasado = hora_tick is None or ahora - hora_tick > SEGUNDOS_ATRASO
+
+    velas = feed.velas
+
+    cerradas = [
+        v for v in velas
+        if v["t"] + tf <= ahora
+    ]
+
+    atrasado = (
+        feed.hora_tick is None
+        or ahora - feed.hora_tick > tf + SEGUNDOS_ATRASO
+    )
+
     if not feed.conectado or atrasado:
-        motivo = feed.error or "Datos atrasados o mercado cerrado"
-        analisis = {"senal": "SIN DATOS", "confianza": 0, "motivos": [motivo]}
-    elif cerradas and ahora - (cerradas[-1]["t"] + tf) > tf + SEGUNDOS_ATRASO:
-        analisis = {"senal": "SIN DATOS", "confianza": 0, "motivos": ["No hay una vela reciente"]}
+
+        motivo = (
+            feed.error
+            or "Los datos de IQ Option están atrasados."
+        )
+
+        analisis = {
+            "senal": "SIN DATOS",
+            "confianza": 0,
+            "motivos": [motivo]
+        }
+
+    elif not cerradas:
+
+        analisis = {
+            "senal": "SIN DATOS",
+            "confianza": 0,
+            "motivos": ["Esperando velas cerradas."]
+        }
+
+    elif ahora - (
+        cerradas[-1]["t"] + tf
+    ) > tf + SEGUNDOS_ATRASO:
+
+        analisis = {
+            "senal": "SIN DATOS",
+            "confianza": 0,
+            "motivos": ["No hay una vela reciente."]
+        }
+
     else:
+
         analisis = analizar(cerradas, tf)
+
     datos = {
         "conectado": feed.conectado and not atrasado,
-        "precio": precio,
-        "hora_tick": hora_tick,
-        "hora_senal": cerradas[-1]["t"] + tf if cerradas else None,
-        "precio_referencia": cerradas[-1]["c"] if cerradas else None,
+        "precio": feed.precio,
+        "hora_tick": feed.hora_tick,
+        "hora_senal": (
+            cerradas[-1]["t"] + tf
+            if cerradas else None
+        ),
+        "precio_referencia": (
+            cerradas[-1]["c"]
+            if cerradas else None
+        ),
         "velas": velas[-60:],
-        **analisis,
+        **analisis
     }
+
     if con_historial:
-        datos["historial"] = ultimas_senales(cerradas[-300:], tf)
+        datos["historial"] = ultimas_senales(
+            cerradas[-300:],
+            tf
+        )
+
     return datos
 
+
+# --------------------------------------------------
+# INICIO Y CIERRE
+# --------------------------------------------------
+
+@asynccontextmanager
+async def lifespan(app):
+
+    try:
+        await conectar_iq()
+    except Exception as e:
+        print(f"IQ OPTION: {e}")
+
+    yield
+
+    await desconectar_iq()
+
+
+app = FastAPI(
+    title="JESÚS EXNOVA AI - IQ OPTION",
+    lifespan=lifespan
+)
+
+
+# --------------------------------------------------
+# RUTAS
+# --------------------------------------------------
 
 @app.get("/")
 async def inicio():
@@ -129,44 +390,115 @@ async def inicio():
 
 @app.get("/health")
 async def salud():
-    return {"ok": True}
+    return {
+        "ok": True,
+        "proveedor": "IQ Option",
+        "conectado": cliente is not None
+    }
 
 
 @app.get("/api/markets")
 async def mercados():
-    try:
-        return await obtener_mercados()
-    except Exception as e:
-        return JSONResponse({"error": str(e)}, status_code=502)
 
+    try:
+        await conectar_iq()
+        return obtener_mercados()
+
+    except Exception as e:
+        return JSONResponse(
+            {"error": str(e)},
+            status_code=502
+        )
+
+
+@app.get("/api/connection")
+async def estado_conexion():
+
+    return {
+        "proveedor": "IQ Option",
+        "conectado": cliente is not None,
+        "modo": "SOLO LECTURA",
+        "error": app_error
+    }
+
+
+# --------------------------------------------------
+# WEBSOCKET DE SEÑALES
+# --------------------------------------------------
 
 @app.websocket("/ws")
 async def flujo(ws: WebSocket):
+
     await ws.accept()
+
     simbolo = ws.query_params.get("symbol", "")
+
     try:
         tf = int(ws.query_params.get("tf", "60"))
-        validos = await obtener_mercados()
+
+        validos = obtener_mercados()
+
+        if simbolo not in validos:
+            await ws.close(code=1008)
+            return
+
+        if tf not in TEMPORALIDADES:
+            await ws.close(code=1008)
+            return
+
+        await conectar_iq()
+
     except Exception:
         await ws.close(code=1011)
         return
-    if simbolo not in validos or tf not in TEMPORALIDADES:
-        await ws.close(code=1008)
-        return
+
     feed = Feed()
-    tarea = asyncio.create_task(feed.correr(simbolo))
-    clave_historial, historial = None, []
+
+    tarea = asyncio.create_task(
+        feed.correr(simbolo, tf)
+    )
+
+    clave_historial = None
+    historial = []
+
     try:
+
         while True:
-            datos = estado(feed, tf, time.time(), con_historial=False)
-            # El historial solo se recalcula cuando cierra una vela nueva.
+
+            datos = estado(
+                feed,
+                tf,
+                int(time.time()),
+                con_historial=False
+            )
+
             if datos["hora_senal"] != clave_historial:
+
                 clave_historial = datos["hora_senal"]
-                historial = estado(feed, tf, time.time())["historial"]
+
+                historial = estado(
+                    feed,
+                    tf,
+                    int(time.time())
+                ).get("historial", [])
+
             datos["historial"] = historial
+
             await ws.send_json(datos)
+
             await asyncio.sleep(1)
-    except (WebSocketDisconnect, RuntimeError, OSError):
+
+    except (
+        WebSocketDisconnect,
+        RuntimeError,
+        OSError
+    ):
         pass
+
     finally:
         tarea.cancel()
+
+        try:
+            await tarea
+        except asyncio.CancelledError:
+            pass
