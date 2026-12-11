@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#160f33">
+<title>Jesús Option</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@600;800&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#160f33; --bg2:#0d1a3a; --s1:#221a4a; --s2:#2d2560; --line:#3b3275;
+    --txt:#f4f1ff; --mut:#a9a1d6; --dim:#6f67a3;
+    --gold1:#ffe08a; --gold2:#f5b730; --gold3:#c9851a;
+    --up:#22e39b; --down:#ff4d6d; --real:#ff8a3d;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html{background:var(--bg)}
+  body{margin:0;min-height:100vh;color:var(--txt);font:15px/1.45 Manrope,system-ui,sans-serif;font-variant-numeric:tabular-nums;
+    background:
+      radial-gradient(120% 60% at 100% 0%, #5b2bd133 0%, transparent 60%),
+      radial-gradient(90% 50% at 0% 30%, #f5b73014 0%, transparent 60%),
+      linear-gradient(180deg,var(--bg) 0%,var(--bg2) 100%);
+    background-attachment:fixed; padding-bottom:env(safe-area-inset-bottom)}
+  button,select{font:inherit;color:inherit}
+  button{cursor:pointer}
+  :focus-visible{outline:2px solid var(--gold1);outline-offset:3px}
+  .wrap{max-width:540px;margin:0 auto;padding:18px 16px 40px}
+
+  /* ---------- marca ---------- */
+  .marca{display:flex;align-items:center;justify-content:space-between;gap:10px}
+  .logo{font:800 22px/1 Unbounded,Manrope,sans-serif;letter-spacing:-.01em;
+    background:linear-gradient(100deg,var(--gold1),var(--gold2) 45%,var(--gold3));-webkit-background-clip:text;background-clip:text;color:transparent}
+  .logo i{font-style:normal;display:inline-block;width:26px;height:26px;margin-right:8px;vertical-align:-5px;border-radius:8px;
+    background:conic-gradient(from 210deg,var(--gold1),var(--gold3),var(--gold2),var(--gold1));box-shadow:0 0 18px #f5b73066}
+  .con{font-size:12.5px;color:var(--mut);display:flex;align-items:center;gap:6px;max-width:55%}
+  .con span:last-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .led{width:8px;height:8px;border-radius:50%;background:var(--down);flex:none}
+  .led.on{background:var(--up);box-shadow:0 0 0 3px #22e39b30}
+
+  /* ---------- saldo ---------- */
+  .saldo{margin-top:16px;padding:20px;border-radius:22px;position:relative;overflow:hidden;
+    background:linear-gradient(145deg,#2a1f5c,#1a1440);border:1px solid #f5b73040}
+  .saldo::after{content:"";position:absolute;right:-40px;top:-60px;width:200px;height:200px;border-radius:50%;
+    background:radial-gradient(circle,#f5b73026,transparent 65%);pointer-events:none}
+  body.real .saldo{border-color:var(--real);box-shadow:0 0 0 3px #ff8a3d22}
+  .saldo-top{display:flex;justify-content:space-between;align-items:center}
+  .saldo-lbl{font-size:13px;color:var(--mut)}
+  .monto{font:800 40px/1.1 Unbounded,Manrope,sans-serif;letter-spacing:-.02em;margin:10px 0 0;
+    background:linear-gradient(100deg,var(--gold1) 0%,var(--gold2) 50%,var(--gold3) 100%);-webkit-background-clip:text;background-clip:text;color:transparent;
+    filter:drop-shadow(0 2px 14px #f5b73040)}
+  .moneda{font-size:14px;color:var(--gold2);font-weight:700;margin-left:2px}
+  .cuenta{display:flex;background:#0e0a26;border-radius:999px;padding:3px;position:relative;z-index:1}
+  .cuenta button{border:0;background:transparent;padding:7px 15px;border-radius:999px;font-weight:800;font-size:13px;color:var(--mut)}
+  .cuenta .on.demo{background:var(--s2);color:var(--txt)}
+  .cuenta .on.real{background:var(--real);color:#2a1004}
+
+  /* ---------- selector ---------- */
+  .panel{margin-top:16px;background:#1d164299;border:1px solid var(--line);border-radius:22px;padding:18px;backdrop-filter:blur(6px)}
+  .panel h2{margin:0 0 4px;font:600 17px Unbounded,Manrope,sans-serif}
+  .panel p{margin:0 0 14px;color:var(--mut);font-size:13.5px}
+  .sel-wrap{position:relative}
+  .sel-wrap::after{content:"";position:absolute;right:16px;top:50%;width:9px;height:9px;border-right:2px solid var(--gold2);border-bottom:2px solid var(--gold2);transform:translateY(-70%) rotate(45deg);pointer-events:none}
+  select{width:100%;appearance:none;-webkit-appearance:none;background:#110c2c;border:1.5px solid var(--line);border-radius:14px;padding:15px 42px 15px 14px;font-weight:700;font-size:16px}
+  select option,select optgroup{background:#1b1440;color:var(--txt)}
+  .rapidos{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+  .rapidos button{border:1px solid var(--line);background:var(--s1);border-radius:999px;padding:6px 12px;font-size:13px;font-weight:700;color:var(--mut)}
+  .rapidos button.on{border-color:var(--gold2);color:var(--gold1)}
+  .reloj{display:flex;justify-content:space-between;align-items:center;margin-top:14px;font-size:13px;color:var(--mut)}
+  .reloj b{color:var(--txt);font-size:15px}
+  .reloj b.ya{color:var(--gold1)}
+  .analizar{width:100%;margin-top:14px;border:0;border-radius:16px;padding:18px;font:800 18px Unbounded,Manrope,sans-serif;color:#2a1700;
+    background:linear-gradient(100deg,var(--gold1),var(--gold2) 55%,var(--gold3));box-shadow:0 8px 28px #f5b73055, inset 0 1px 0 #fff8;transition:transform .1s}
+  .analizar:active{transform:scale(.98)}
+  .analizar:disabled{opacity:.7}
+  .analizar .giro{display:inline-block;width:16px;height:16px;border:3px solid #2a170055;border-top-color:#2a1700;border-radius:50%;animation:g .7s linear infinite;vertical-align:-2px;margin-right:8px}
+  @keyframes g{to{transform:rotate(360deg)}}
+
+  /* ---------- resultado ---------- */
+  #res{margin-top:16px}
+  .resultado{border-radius:24px;padding:20px;border:1.5px solid var(--line);background:var(--s1);animation:entra .35s ease-out}
+  @keyframes entra{from{opacity:0;transform:translateY(10px)}}
+  @media (prefers-reduced-motion:reduce){.resultado{animation:none}.analizar .giro{animation-duration:2s}}
+  .resultado.comprar{border-color:var(--up);background:linear-gradient(160deg,#0f3d3a,#1b1847 70%);box-shadow:0 10px 40px #22e39b26}
+  .resultado.vender{border-color:var(--down);background:linear-gradient(160deg,#4a1330,#1b1847 70%);box-shadow:0 10px 40px #ff4d6d26}
+  .res-cab{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+  .res-mer{font-weight:800;font-size:16px}
+  .res-mer small{display:block;color:var(--mut);font-weight:600;font-size:12.5px}
+  .veredicto{font:800 34px/1.05 Unbounded,Manrope,sans-serif;margin:14px 0 4px;letter-spacing:-.01em}
+  .comprar .veredicto{color:var(--up);text-shadow:0 0 24px #22e39b55}
+  .vender .veredicto{color:var(--down);text-shadow:0 0 24px #ff4d6d55}
+  .esperar .veredicto{color:var(--mut)}
+  .motivo{color:var(--mut);font-size:14px}
+  .gauge{flex:none;width:96px;height:96px;position:relative}
+  .gauge svg{width:100%;height:100%;transform:rotate(-90deg)}
+  .gauge .num{position:absolute;inset:0;display:grid;place-items:center;text-align:center;font-weight:800;font-size:18px;line-height:1}
+  .gauge .num small{display:block;font-size:10.5px;color:var(--mut);font-weight:700;margin-top:3px}
+  .datos{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:18px 0}
+  .dato{background:#0e0a2699;border-radius:12px;padding:10px;text-align:center}
+  .dato b{display:block;font-size:17px}
+  .dato span{font-size:11.5px;color:var(--mut)}
+  .c-alta{color:var(--up)} .c-media{color:var(--gold1)} .c-baja{color:var(--down)}
+  .grafico{background:#0e0a2699;border-radius:14px;padding:10px 8px 6px}
+  .grafico svg{display:block;width:100%;height:120px}
+  .grafico .pie{display:flex;justify-content:space-between;font-size:11.5px;color:var(--dim);padding:4px 4px 0}
+  .barra{display:flex;height:10px;border-radius:5px;overflow:hidden;margin:16px 0 6px}
+  .barra i{background:var(--up)} .barra u{background:var(--down);flex:1}
+  .bnums{display:flex;justify-content:space-between;font-weight:800;font-size:14px}
+  .bnums .u{color:var(--up)} .bnums .d{color:var(--down)}
+  .factores{margin-top:16px}
+  .factores summary{color:var(--gold1);font-weight:700;font-size:14px;cursor:pointer}
+  .fac{display:grid;grid-template-columns:1fr auto;gap:2px 10px;padding:9px 0;border-top:1px solid var(--line);font-size:13.5px}
+  .fac small{color:var(--mut);grid-column:1}
+  .fac b{grid-row:1/3;grid-column:2;align-self:center;font-size:12.5px}
+  .fac b.SUBE{color:var(--up)} .fac b.BAJA{color:var(--down)} .fac b.neutral{color:var(--dim)}
+  .error{background:#ff4d6d1f;border:1px solid #ff4d6d66;color:#ffd2da;border-radius:14px;padding:14px;font-size:14px}
+  .aviso{background:#f5b7301a;color:var(--gold1);border-radius:12px;padding:10px 12px;font-size:13px;margin-top:12px;position:relative;z-index:1}
+  .nota{font-size:12.5px;color:var(--dim);margin-top:22px;line-height:1.55}
+  @media (max-width:360px){.monto{font-size:32px}.veredicto{font-size:28px}.gauge{width:80px;height:80px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="marca">
+    <div class="logo"><i></i>Jesús Option</div>
+    <div class="con"><span class="led" id="led"></span><span id="con">Conectando…</span></div>
+  </div>
+
+  <section class="saldo" aria-label="Saldo">
+    <div class="saldo-top">
+      <span class="saldo-lbl" id="saldoLbl">Tu saldo</span>
+      <div class="cuenta" role="group" aria-label="Tipo de cuenta">
+        <button class="demo" id="bDemo" onclick="cambiarCuenta('PRACTICE')">Demo</button>
+        <button class="real" id="bReal" onclick="cambiarCuenta('REAL')">Real</button>
+      </div>
+    </div>
+    <div class="monto" id="monto">$ —</div>
+    <div id="avisoSim"></div>
+  </section>
+
+  <section class="panel">
+    <h2>Elige un mercado</h2>
+    <p>Lo analizo en velas de 1 minuto y te digo si la próxima vela sube o baja.</p>
+    <div class="sel-wrap">
+      <select id="mercado" aria-label="Mercado"><option>Cargando mercados…</option></select>
+    </div>
+    <div class="rapidos" id="rapidos"></div>
+    <div class="reloj"><span id="relojTxt">Próxima vela en</span><b id="reloj">--</b></div>
+    <button class="analizar" id="bAnalizar" onclick="analizar()">Analizar</button>
+  </section>
+
+  <div id="res"></div>
+
+  <p class="nota">Ninguna herramienta acierta siempre, ni esta ni ninguna. Por eso cada análisis te muestra el
+  <b>acierto histórico</b>: cuántas veces esta misma lógica acertó en las últimas 500 velas de ese mercado.
+  Con pagos de 80–85 % necesitas acertar más de 55 % para ganar. Cuando diga <b>NO ENTRAR</b>, hazle caso.</p>
+</div>
+
+<script>
+let clave = lsGet('clave') || '';
+let D = null, offset = 0, ultimo = null;
+const RAPIDOS = [['EURUSD-OTC','EUR/USD OTC'],['GBPUSD-OTC','GBP/USD OTC'],['EURUSD','EUR/USD'],['XAUUSD','Oro'],['BTCUSD','Bitcoin']];
+
+function lsGet(k){try{return localStorage.getItem(k)}catch(e){return null}}
+function lsSet(k,v){try{localStorage.setItem(k,v)}catch(e){}}
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const dinero = n => Number(n).toLocaleString('es-CO',{minimumFractionDigits:2,maximumFractionDigits:2});
+
+async function api(url, body){
+  const r = await fetch(url, {method: body ? 'POST' : 'GET',
+    headers: Object.assign({'Content-Type':'application/json'}, clave ? {'x-clave': clave} : {}),
+    body: body ? JSON.stringify(body) : undefined});
+  if(r.status === 401){
+    clave = prompt('Escribe la clave de la app (CLAVE_APP):') || '';
+    lsSet('clave', clave);
+    throw new Error('Clave incorrecta. Vuelve a intentarlo.');
+  }
+  const j = await r.json().catch(() => ({}));
+  if(!r.ok) throw new Error(j.detail || 'Error '+r.status);
+  return j;
+}
+
+/* ---------- estado y saldo ---------- */
+async function cargarEstado(){
+  try{
+    D = await api('/api/estado');
+    offset = D.hora_servidor - Date.now()/1000;
+    const real = D.cuenta === 'REAL';
+    document.body.classList.toggle('real', real);
+    $('led').className = 'led' + (D.conectado ? ' on' : '');
+    $('con').textContent = D.conectado ? D.fuente : (D.error || 'Desconectado');
+    $('bDemo').className = 'demo' + (D.cuenta === 'PRACTICE' ? ' on' : '');
+    $('bReal').className = 'real' + (real ? ' on' : '');
+    $('saldoLbl').textContent = real ? 'Saldo real' : 'Saldo de práctica';
+    if(D.saldo) $('monto').innerHTML = '$' + dinero(D.saldo.monto) + `<span class="moneda">${esc(D.saldo.moneda)}</span>`;
+    $('avisoSim').innerHTML = D.fuente && D.fuente.startsWith('SIMULADO')
+      ? '<div class="aviso">Modo simulado: agrega IQ_EMAIL e IQ_PASSWORD en Railway para ver tu cuenta.</div>' : '';
+  }catch(e){
+    $('con').textContent = e.message.startsWith('Clave') ? 'Falta la clave' : 'Sin conexión con el servidor';
+    $('led').className = 'led';
+  }
+}
+
+async function cambiarCuenta(tipo){
+  if(!D || D.cuenta === tipo) return;
+  try{ await api('/api/cuenta', {tipo}); await cargarEstado(); }
+  catch(e){ alert(e.message) }
+}
+
+/* ---------- mercados ---------- */
+async function cargarMercados(){
+  try{
+    const m = await api('/api/mercados');
+    const elegido = lsGet('mercado') || 'EURUSD-OTC';
+    $('mercado').innerHTML = m.grupos.map(g =>
+      `<optgroup label="${esc(g.grupo)} (${g.mercados.length})">` +
+      g.mercados.map(x => `<option value="${esc(x.id)}">${x.abierto===true?'🟢 ':x.abierto===false?'⚫ ':''}${esc(x.nombre)}</option>`).join('') +
+      '</optgroup>').join('');
+    $('mercado').value = elegido;
+    if(!$('mercado').value) $('mercado').selectedIndex = 0;
+    pintarRapidos();
+  }catch(e){ $('mercado').innerHTML = `<option>${esc(e.message)}</option>` }
+}
+function pintarRapidos(){
+  const v = $('mercado').value;
+  $('rapidos').innerHTML = RAPIDOS.map(([id,n]) => `<button class="${id===v?'on':''}" onclick="elegir('${id}')">${n}</button>`).join('');
+}
+function elegir(id){ $('mercado').value = id; lsSet('mercado', id); pintarRapidos(); }
+$('mercado').addEventListener('change', () => { lsSet('mercado', $('mercado').value); pintarRapidos(); });
+
+/* ---------- reloj de la vela ---------- */
+setInterval(() => {
+  const s = 60 - Math.floor((Date.now()/1000 + offset) % 60);
+  const el = $('reloj');
+  el.textContent = s + ' s';
+  el.className = s <= 10 ? 'ya' : '';
+  $('relojTxt').textContent = s <= 10 ? 'Buen momento para analizar. Próxima vela en' : 'Próxima vela en';
+}, 250);
+
+/* ---------- analizar ---------- */
+async function analizar(){
+  const activo = $('mercado').value;
+  const b = $('bAnalizar');
+  b.disabled = true; b.innerHTML = '<span class="giro"></span>Analizando…';
+  try{
+    const r = await api('/api/analizar', {activo});
+    ultimo = r; pintarResultado(r);
+  }catch(e){
+    $('res').innerHTML = `<div class="error">${esc(e.message)}</div>`;
+  }finally{
+    b.disabled = false; b.textContent = 'Analizar';
+    $('res').scrollIntoView({behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block:'start'});
+  }
+}
+
+function gauge(p, color){
+  const R = 42, C = 2*Math.PI*R, v = Math.max(0, Math.min(100, p));
+  return `<svg viewBox="0 0 100 100" aria-hidden="true">
+    <circle cx="50" cy="50" r="${R}" fill="none" stroke="#0e0a26" stroke-width="10"/>
+    <circle cx="50" cy="50" r="${R}" fill="none" stroke="${color}" stroke-width="10" stroke-linecap="round"
+      stroke-dasharray="${C*v/100} ${C}"/></svg>`;
+}
+
+function velasSVG(vs){
+  if(!vs || !vs.length) return '';
+  const W = 400, H = 120, n = vs.length, w = W/n;
+  const hi = Math.max(...vs.map(v=>v.h)), lo = Math.min(...vs.map(v=>v.l)), k = (hi-lo) || 1;
+  const y = p => 6 + (H-12) * (1 - (p-lo)/k);
+  return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Últimas ${n} velas de 1 minuto">` + vs.map((v,i) => {
+    const c = v.c >= v.o ? 'var(--up)' : 'var(--down)', x = i*w + w/2;
+    const top = y(Math.max(v.o,v.c)), bot = y(Math.min(v.o,v.c));
+    return `<line x1="${x}" x2="${x}" y1="${y(v.h)}" y2="${y(v.l)}" stroke="${c}" stroke-width="1.2"/>` +
+           `<rect x="${x - w*0.32}" y="${top}" width="${w*0.64}" height="${Math.max(1.2, bot-top)}" fill="${c}" rx="1"/>`;
+  }).join('') + '</svg>';
+}
+
+function pintarResultado(r){
+  const tipo = r.veredicto === 'COMPRAR' ? 'comprar' : r.veredicto === 'VENDER' ? 'vender' : 'esperar';
+  const texto = {comprar:'COMPRAR ▲', vender:'VENDER ▼', esperar:'NO ENTRAR'}[tipo];
+  const pDir = tipo === 'vender' ? r.prob_baja : tipo === 'comprar' ? r.prob_sube : Math.max(r.prob_sube, r.prob_baja);
+  const color = {comprar:'var(--up)', vender:'var(--down)', esperar:'var(--dim)'}[tipo];
+  const bt = r.backtest;
+  const acc = bt.acierto_pct == null ? '—' : bt.acierto_pct + '%';
+  const hora = new Date(r.hora*1000).toLocaleTimeString('es-CO',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+  const fac = r.detalle.map(x => `<div class="fac"><span>${esc(x.factor)}</span><small>${esc(x.lectura)}</small><b class="${x.sesgo}">${x.sesgo}</b></div>`).join('');
+  $('res').innerHTML = `<section class="resultado ${tipo}" aria-live="polite">
+    <div class="res-cab">
+      <div class="res-mer">${esc(r.nombre)}<small>${esc(r.grupo)} · velas de 1 min · ${hora}</small></div>
+      <div class="gauge">${gauge(pDir, color)}<div class="num"><div>${pDir}%<small>${tipo==='vender'?'baja':tipo==='comprar'?'sube':'máx.'}</small></div></div></div>
+    </div>
+    <div class="veredicto">${texto}</div>
+    <div class="motivo">${esc(r.motivo)}</div>
+    <div class="barra"><i style="width:${r.prob_sube}%"></i><u></u></div>
+    <div class="bnums"><span class="u">▲ Sube ${r.prob_sube}%</span><span class="d">Baja ${r.prob_baja}% ▼</span></div>
+    <div class="datos">
+      <div class="dato"><b class="c-${r.confianza}">${r.confianza}</b><span>Confianza</span></div>
+      <div class="dato"><b>${acc}</b><span>Acierto histórico</span></div>
+      <div class="dato"><b>${r.pago ? r.pago+'%' : '—'}</b><span>Pago</span></div>
+    </div>
+    <div class="grafico">${velasSVG(r.ultimas_velas)}<div class="pie"><span>hace 40 min</span><span>ahora · ${r.precio}</span></div></div>
+    <details class="factores"><summary>Ver los ${r.detalle.length} indicadores</summary>${fac}</details>
+  </section>`;
+}
+
+cargarEstado(); cargarMercados();
+setInterval(cargarEstado, 10000);
+</script>
+</body>
+</html>
