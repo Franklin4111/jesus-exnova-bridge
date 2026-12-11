@@ -49,14 +49,14 @@ label{flex:1;font-size:13px;color:#b9a8d6}
     Modo: <b>Solo lectura</b>
   </div>
   <small class="nota">
-    La aplicación consulta datos de tu cuenta IQ Option mediante una biblioteca comunitaria no oficial.
+    La aplicación consulta datos de IQ Option mediante una biblioteca comunitaria no oficial.
     No muestra tu saldo ni realiza operaciones.
   </small>
 </div>
 
 <div class="card">
   <div class="fila">
-    <select id="mercado" aria-label="Mercado">
+    <select id="mercado" aria-label="Mercado" disabled>
       <option value="">Cargando mercados...</option>
     </select>
     <select id="tf" aria-label="Temporalidad">
@@ -173,6 +173,7 @@ let reconectando = false;
 let dato = null;
 let abierta = null;
 let senalUsada = null;
+let mercadosCargados = false;
 
 const inicial = {
   saldo:100,
@@ -436,7 +437,13 @@ function cerrar(){
 function conectar(){
   cerrar();
 
-  if(!activo || !$("mercado").value) return;
+  const simbolo = $("mercado").value;
+
+  // Nunca abrir WebSocket sin un símbolo válido.
+  if(!activo || !mercadosCargados || !simbolo){
+    sinDatos("selecciona un mercado válido");
+    return;
+  }
 
   sinDatos("conectando...");
   $("actualizado").textContent = "";
@@ -448,12 +455,13 @@ function conectar(){
     location.protocol==="https:" ? "wss" : "ws";
 
   const url =
-    `${protocolo}://${location.host}/ws?symbol=${encodeURIComponent($("mercado").value)}&tf=${encodeURIComponent($("tf").value)}`;
+    `${protocolo}://${location.host}/ws?symbol=${encodeURIComponent(simbolo)}&tf=${encodeURIComponent($("tf").value)}`;
 
   ws = new WebSocket(url);
 
   ws.onopen = ()=>{
-    $("estado").textContent = "🟡 IQ Option: conexión abierta, esperando velas...";
+    $("estado").textContent =
+      "🟡 IQ Option: conexión abierta, esperando velas...";
   };
 
   ws.onmessage = evento=>{
@@ -469,7 +477,8 @@ function conectar(){
   };
 
   ws.onerror = ()=>{
-    $("estado").textContent = "🟡 Problema en la conexión de datos";
+    $("estado").textContent =
+      "🟡 Problema en la conexión de datos";
   };
 
   ws.onclose = ()=>{
@@ -478,8 +487,8 @@ function conectar(){
     sinDatos("conexión perdida");
 
     reintento = setTimeout(()=>{
-      if(activo) conectar();
-    },3000);
+      if(activo && $("mercado").value) conectar();
+    },5000);
   };
 }
 
@@ -497,12 +506,28 @@ setInterval(()=>{
 },2000);
 
 async function cargarMercados(){
+  $("mercado").disabled = true;
+  mercadosCargados = false;
+
   try{
-    const respuesta = await fetch("/api/markets");
+    const respuesta = await fetch("/api/markets",{
+      cache:"no-store"
+    });
+
     const mercados = await respuesta.json();
 
     if(!respuesta.ok){
-      throw new Error(mercados.error || "No se pudieron cargar los mercados");
+      throw new Error(
+        mercados.error || "No se pudieron cargar los mercados"
+      );
+    }
+
+    if(
+      !mercados ||
+      typeof mercados!=="object" ||
+      Array.isArray(mercados)
+    ){
+      throw new Error("Respuesta de mercados inválida.");
     }
 
     const opciones = Object.entries(mercados).map(([clave,nombre])=>{
@@ -512,18 +537,27 @@ async function cargarMercados(){
       return opcion;
     });
 
-    $("mercado").replaceChildren(...opciones);
-
     if(!opciones.length){
-      throw new Error("IQ Option no devolvió mercados");
+      throw new Error("IQ Option no devolvió mercados.");
     }
+
+    $("mercado").replaceChildren(...opciones);
+    $("mercado").disabled = false;
+    mercadosCargados = true;
+
+    $("estado").textContent =
+      "🟢 Catálogo de mercados cargado. Esperando análisis.";
 
     return true;
 
   }catch(error){
     $("mercado").replaceChildren(
-      elemento("option","No se pudieron cargar los mercados")
+      elemento("option","Mercados no disponibles")
     );
+
+    $("mercado").value = "";
+    $("mercado").disabled = true;
+    mercadosCargados = false;
 
     sinDatos(error.message);
     return false;
@@ -532,7 +566,10 @@ async function cargarMercados(){
 
 async function comprobarConexion(){
   try{
-    const respuesta = await fetch("/api/connection");
+    const respuesta = await fetch("/api/connection",{
+      cache:"no-store"
+    });
+
     const datos = await respuesta.json();
 
     $("conexion").textContent =
@@ -548,9 +585,14 @@ async function comprobarConexion(){
 }
 
 $("iniciar").onclick = async ()=>{
-  if(!$("mercado").value){
+  if(!mercadosCargados){
     const correcto = await cargarMercados();
     if(!correcto) return;
+  }
+
+  if(!$("mercado").value){
+    sinDatos("selecciona un mercado válido");
+    return;
   }
 
   activo = true;
