@@ -1,0 +1,381 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#121830">
+<title>Escáner IQ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#121830; --s1:#1a2242; --s2:#222c52; --line:#2c3762;
+    --txt:#eef1fa; --mut:#93a0c4; --dim:#5f6b93;
+    --up:#2fd08a; --down:#ff5c6c; --gold:#f5b84b; --real:#ff7a59;
+    --r-lg:18px; --r-md:12px; --r-sm:8px;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html{background:var(--bg)}
+  body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.45 Manrope,system-ui,sans-serif;
+       font-variant-numeric:tabular-nums;padding-bottom:env(safe-area-inset-bottom)}
+  button{font:inherit;color:inherit;cursor:pointer}
+  button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+  .wrap{max-width:560px;margin:0 auto;padding:16px}
+
+  /* ---------- cabecera: saldo + cuenta ---------- */
+  .saldo{border-radius:var(--r-lg);padding:18px;background:var(--s1);border:1.5px solid var(--line);position:relative}
+  body.real .saldo{border-color:var(--real);box-shadow:0 0 0 4px #ff7a5914}
+  .saldo-top{display:flex;justify-content:space-between;align-items:center;gap:10px}
+  .estado-con{font-size:13px;color:var(--mut);display:flex;align-items:center;gap:6px;min-width:0}
+  .estado-con span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .led{width:8px;height:8px;border-radius:50%;background:var(--down);flex:none}
+  .led.on{background:var(--up);box-shadow:0 0 0 3px #2fd08a2a}
+  .monto{font-size:40px;font-weight:800;letter-spacing:-.02em;margin:10px 0 2px;line-height:1.1}
+  .monto small{font-size:16px;font-weight:600;color:var(--mut);margin-left:4px}
+  .sub{font-size:13px;color:var(--mut)}
+  .cuenta{display:flex;background:var(--bg);border-radius:999px;padding:3px;flex:none}
+  .cuenta button{border:0;background:transparent;padding:6px 14px;border-radius:999px;font-weight:700;font-size:13px;color:var(--mut)}
+  .cuenta button.on.demo{background:var(--s2);color:var(--txt)}
+  .cuenta button.on.real{background:var(--real);color:#2a0f06}
+
+  /* ---------- modo ---------- */
+  .modo{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:14px 0}
+  .modo button{border:1.5px solid var(--line);background:var(--s1);border-radius:var(--r-md);padding:12px 10px;text-align:left}
+  .modo b{display:block;font-size:15px}
+  .modo span{font-size:12.5px;color:var(--mut)}
+  .modo button.on{border-color:var(--gold);background:#f5b84b14}
+  .modo button.on b{color:var(--gold)}
+
+  /* ---------- panel del bot ---------- */
+  .bot{background:var(--s1);border-radius:var(--r-lg);padding:18px;border:1.5px solid var(--line)}
+  .bot.vivo{border-color:var(--gold)}
+  .bot-cab{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+  .bot-cab h2{margin:0;font-size:17px}
+  .pulso{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--dim);margin-right:8px}
+  .vivo .pulso{background:var(--gold);animation:pulso 1.6s ease-in-out infinite}
+  @keyframes pulso{50%{box-shadow:0 0 0 6px #f5b84b00;opacity:.55}}
+  @media (prefers-reduced-motion:reduce){.vivo .pulso{animation:none}}
+  .msg{font-size:13.5px;color:var(--mut);margin:6px 0 16px;min-height:20px}
+
+  /* el tracker de la ronda */
+  .ronda-cab{display:flex;justify-content:space-between;font-size:13px;color:var(--mut);margin-bottom:8px}
+  .ronda-cab b{color:var(--txt)}
+  .slots{display:grid;grid-template-columns:repeat(10,1fr);gap:5px}
+  .slot{aspect-ratio:1;border-radius:6px;background:var(--bg);border:1px solid var(--line)}
+  .slot.g{background:var(--up);border-color:var(--up)}
+  .slot.p{background:var(--down);border-color:var(--down)}
+  .slot.e{background:var(--dim);border-color:var(--dim)}
+  .slot.ahora{border:2px solid var(--gold)}
+  .vidas{display:flex;align-items:center;gap:6px;margin-top:12px;font-size:13px;color:var(--mut)}
+  .vida{width:22px;height:6px;border-radius:3px;background:var(--line)}
+  .vida.usada{background:var(--down)}
+
+  .totales{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:18px 0 4px}
+  .tot{background:var(--bg);border-radius:var(--r-sm);padding:10px 8px;text-align:center}
+  .tot b{display:block;font-size:19px}
+  .tot span{font-size:11.5px;color:var(--mut)}
+  .tot.g b{color:var(--up)} .tot.p b{color:var(--down)}
+
+  .curso{margin-top:14px;background:#f5b84b14;border:1px dashed var(--gold);border-radius:var(--r-sm);padding:10px 12px;font-size:14px}
+
+  .ajustes{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:16px}
+  .ajustes label{font-size:12.5px;color:var(--mut);display:flex;flex-direction:column;gap:4px}
+  .ajustes .ancho{grid-column:1/-1}
+  .ajustes input,.ajustes select{background:var(--bg);border:1px solid var(--line);border-radius:var(--r-sm);
+    color:var(--txt);padding:10px;font:600 15px Manrope,sans-serif;width:100%}
+  .ajustes input:disabled,.ajustes select:disabled{opacity:.55}
+  .accion{width:100%;margin-top:16px;border:0;border-radius:var(--r-md);padding:15px;font-weight:800;font-size:16px;
+    background:var(--gold);color:#2b1d02}
+  .accion.parar{background:var(--s2);color:var(--txt);border:1.5px solid var(--down)}
+  .mini{background:none;border:0;color:var(--mut);font-size:13px;text-decoration:underline;padding:8px 0 0}
+
+  /* ---------- historial ---------- */
+  h3{font-size:15px;margin:26px 0 10px}
+  .hist{background:var(--s1);border-radius:var(--r-md);overflow:hidden}
+  .op{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;padding:10px 14px;border-top:1px solid var(--line)}
+  .op:first-child{border-top:0}
+  .op .ico{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-weight:800;font-size:13px}
+  .op.ganada .ico{background:#2fd08a22;color:var(--up)} .op.perdida .ico{background:#ff5c6c22;color:var(--down)}
+  .op.empate .ico,.op.desconocido .ico{background:var(--s2);color:var(--mut)}
+  .op .det{font-size:12.5px;color:var(--mut)}
+  .op .res{font-weight:800}
+  .op.ganada .res{color:var(--up)} .op.perdida .res{color:var(--down)}
+  .vacio{padding:16px;color:var(--mut);font-size:14px}
+
+  /* ---------- señales ---------- */
+  .tabs{display:flex;gap:6px;margin-bottom:10px}
+  .tabs button{flex:1;border:1.5px solid var(--line);background:var(--s1);border-radius:var(--r-sm);padding:8px;font-weight:700;font-size:13.5px;color:var(--mut)}
+  .tabs button.on{border-color:var(--txt);color:var(--txt)}
+  .sen{background:var(--s1);border-radius:var(--r-md);padding:12px 14px;margin-bottom:8px}
+  .sen-top{display:flex;justify-content:space-between;align-items:center}
+  .par{font-weight:800;font-size:15.5px}
+  .chip{font-weight:800;font-size:12.5px;padding:4px 9px;border-radius:6px}
+  .chip.up{background:#2fd08a22;color:var(--up)} .chip.down{background:#ff5c6c22;color:var(--down)} .chip.wait{background:var(--s2);color:var(--mut)}
+  .barra{display:flex;height:6px;border-radius:3px;overflow:hidden;margin:10px 0 6px;background:var(--bg)}
+  .barra i{display:block;background:var(--up)} .barra u{display:block;background:var(--down);flex:1}
+  .sen-pie{display:flex;justify-content:space-between;font-size:12.5px;color:var(--mut);gap:8px;flex-wrap:wrap}
+  .sen-pie .u{color:var(--up);font-weight:700} .sen-pie .d{color:var(--down);font-weight:700}
+  .c-alta{color:var(--up);font-weight:700} .c-media{color:var(--gold);font-weight:700}
+  .sen.cerrado{opacity:.45;padding:10px 14px}
+  details summary{font-size:12.5px;color:var(--mut);margin-top:6px;cursor:pointer}
+  table{width:100%;border-collapse:collapse;font-size:12.5px;margin-top:6px}
+  td{padding:5px 0;border-top:1px solid var(--line)} td:last-child{text-align:right;font-weight:700}
+  td.SUBE{color:var(--up)} td.BAJA{color:var(--down)} td.neutral{color:var(--dim)}
+
+  .nota{font-size:12.5px;color:var(--dim);margin:22px 0 8px;line-height:1.5}
+  .aviso{background:#f5b84b1a;color:var(--gold);border-radius:var(--r-sm);padding:10px 12px;font-size:13px;margin-top:12px}
+  #toast{position:fixed;left:16px;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));max-width:528px;margin:0 auto;
+    background:var(--s2);border:1px solid var(--line);border-radius:var(--r-md);padding:12px 14px;font-size:14px;
+    transform:translateY(150%);transition:transform .25s;z-index:9}
+  #toast.ver{transform:none}
+  @media (max-width:360px){.monto{font-size:34px}.totales{grid-template-columns:repeat(2,1fr)}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <section class="saldo" aria-label="Saldo">
+    <div class="saldo-top">
+      <div class="estado-con"><span class="led" id="led"></span><span id="con">Conectando…</span></div>
+      <div class="cuenta" role="group" aria-label="Tipo de cuenta">
+        <button class="demo" id="bDemo" onclick="cambiarCuenta('PRACTICE')">Demo</button>
+        <button class="real" id="bReal" onclick="cambiarCuenta('REAL')">Real</button>
+      </div>
+    </div>
+    <div class="monto" id="monto">—</div>
+    <div class="sub" id="subsaldo">Saldo de la cuenta</div>
+    <div id="avisoSim"></div>
+  </section>
+
+  <div class="modo" role="group" aria-label="Modo">
+    <button id="mManual" onclick="ponerModo('manual')"><b>Manual</b><span>Solo ver señales</span></button>
+    <button id="mAuto" onclick="ponerModo('auto')"><b>Automático</b><span>El bot opera por ti</span></button>
+  </div>
+
+  <section class="bot" id="bot" hidden>
+    <div class="bot-cab">
+      <h2><span class="pulso"></span><span id="botTitulo">Bot apagado</span></h2>
+      <span class="sub" id="botCuenta"></span>
+    </div>
+    <div class="msg" id="botMsg"></div>
+
+    <div class="ronda-cab"><span>Ronda <b id="nRonda">1</b></span><span><b id="nOps">0</b> de <b id="nOpsMax">20</b> operaciones</span></div>
+    <div class="slots" id="slots"></div>
+    <div class="vidas"><span>Pérdidas</span><span id="vidas" style="display:flex;gap:4px"></span><span id="vidasTxt"></span></div>
+
+    <div class="totales">
+      <div class="tot g"><b id="tG">0</b><span>Ganadas</span></div>
+      <div class="tot p"><b id="tP">0</b><span>Perdidas</span></div>
+      <div class="tot"><b id="tN">$0</b><span>Neto</span></div>
+      <div class="tot"><b id="tA">—</b><span>Acierto</span></div>
+    </div>
+    <div id="curso"></div>
+
+    <div class="ajustes">
+      <label>Monto por operación (USD)<input id="cMonto" type="number" min="1" step="1" value="1" inputmode="decimal"></label>
+      <label>Confianza mínima
+        <select id="cConf"><option value="media">Media o alta</option><option value="alta">Solo alta</option><option value="baja">Cualquiera</option></select></label>
+      <label>Operaciones por ronda<input id="cOps" type="number" min="1" value="20" inputmode="numeric"></label>
+      <label>Parar con pérdidas<input id="cPerd" type="number" min="1" value="4" inputmode="numeric"></label>
+      <label class="ancho">Mercado
+        <select id="cPar"><option value="AUTO">Automático: el más rentable en ese minuto</option></select></label>
+    </div>
+    <button class="accion" id="bAccion" onclick="botAccion()">Encender bot</button>
+    <button class="mini" onclick="reiniciar()">Poner contadores en cero</button>
+  </section>
+
+  <h3 id="hHist" hidden>Operaciones</h3>
+  <div class="hist" id="hist" hidden></div>
+
+  <h3>Señales en vivo</h3>
+  <div class="tabs" id="tabs"></div>
+  <label class="sub" style="display:flex;gap:6px;align-items:center;margin-bottom:10px">
+    <input type="checkbox" id="solo"> Ocultar pares sin señal y cerrados</label>
+  <div id="senales"><div class="sen">Cargando…</div></div>
+
+  <p class="nota">Ningún bot gana siempre. La probabilidad nunca pasa de 75 % y el bot solo entra cuando
+  la probabilidad estimada, junto con lo que ese par ha acertado de verdad, deja ganancia esperada con el pago del bróker.
+  Con pagos de 80–85 % necesitas acertar más de 55 % para ganar plata. Prueba en Demo primero.</p>
+</div>
+<div id="toast" role="status"></div>
+
+<script>
+let clave = new URLSearchParams(location.search).get('clave') || lsGet('clave') || '';
+let tf = null, D = null, modo = lsGet('modo') || 'manual';
+
+function lsGet(k){try{return localStorage.getItem(k)}catch(e){return null}}
+function lsSet(k,v){try{localStorage.setItem(k,v)}catch(e){}}
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const dinero = n => Number(n).toLocaleString('es-CO',{minimumFractionDigits:2,maximumFractionDigits:2});
+const fmtTf = s => s < 60 ? s+' s' : s < 3600 ? (s/60)+' min' : (s/3600)+' h';
+
+function toast(t){const e=$('toast');e.textContent=t;e.classList.add('ver');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('ver'),4200)}
+
+async function api(url, body){
+  const r = await fetch(url, {method: body ? 'POST' : 'GET',
+    headers: Object.assign({'Content-Type':'application/json'}, clave ? {'x-clave': clave} : {}),
+    body: body ? JSON.stringify(body) : undefined});
+  if(r.status === 401){
+    clave = prompt('Escribe la clave de la app (CLAVE_APP):') || '';
+    lsSet('clave', clave);
+    throw new Error('Clave incorrecta');
+  }
+  const j = await r.json().catch(() => ({}));
+  if(!r.ok) throw new Error(j.detail || 'Error '+r.status);
+  return j;
+}
+
+async function cargar(){
+  try{ D = await api('/api/estado'); if(tf===null) tf = String(D.timeframes[0]); pintar(); }
+  catch(e){ $('con').textContent = e.message === 'Clave incorrecta' ? 'Falta la clave' : 'Sin conexión con el servidor'; $('led').className='led'; }
+}
+
+/* ---------------- acciones ---------------- */
+async function cambiarCuenta(tipo){
+  if(!D || D.cuenta === tipo) return;
+  if(tipo === 'REAL'){
+    if(!D.real_permitido){ toast('Para usar Real primero agrega la variable CLAVE_APP en Railway.'); return; }
+    if(!confirm('Vas a pasar a la cuenta REAL. Las operaciones del bot usarán tu dinero real. ¿Seguro?')) return;
+  }
+  try{ await api('/api/cuenta', {tipo}); toast(tipo==='REAL' ? 'Cuenta Real activa' : 'Cuenta Demo activa'); cargar(); }
+  catch(e){ toast(e.message) }
+}
+
+function ponerModo(m){
+  if(m === 'manual' && D && D.bot.activo){
+    if(!confirm('El bot está operando. ¿Apagarlo y pasar a modo manual?')) return;
+    api('/api/bot', {accion:'detener'}).then(cargar).catch(e => toast(e.message));
+  }
+  modo = m; lsSet('modo', m); D && pintar();
+}
+
+async function botAccion(){
+  if(D.bot.activo){
+    try{ await api('/api/bot', {accion:'detener'}); toast('Bot apagado'); cargar(); }catch(e){ toast(e.message) }
+    return;
+  }
+  const cfg = {accion:'iniciar', monto: +$('cMonto').value || 1, par: $('cPar').value,
+               ops_ronda: +$('cOps').value || 20, max_perdidas: +$('cPerd').value || 4, confianza_min: $('cConf').value};
+  if(D.cuenta === 'REAL' && !confirm(`Encender el bot en cuenta REAL con $${cfg.monto} por operación. ¿Seguro?`)) return;
+  try{ await api('/api/bot', cfg); toast('Bot encendido'); cargar(); }catch(e){ toast(e.message) }
+}
+
+async function reiniciar(){
+  if(!confirm('¿Poner en cero ganadas, perdidas y el historial?')) return;
+  try{ await api('/api/bot', {accion:'reiniciar'}); cargar(); }catch(e){ toast(e.message) }
+}
+
+/* ---------------- pintar ---------------- */
+function pintar(){
+  const real = D.cuenta === 'REAL';
+  document.body.classList.toggle('real', real);
+  $('led').className = 'led' + (D.conectado ? ' on' : '');
+  $('con').textContent = D.conectado ? D.fuente : (D.error || 'Desconectado');
+  $('bDemo').className = 'demo' + (D.cuenta === 'PRACTICE' ? ' on' : '');
+  $('bReal').className = 'real' + (real ? ' on' : '');
+  if(D.saldo){
+    $('monto').innerHTML = '$' + dinero(D.saldo.monto) + `<small>${esc(D.saldo.moneda)}</small>`;
+    $('subsaldo').textContent = real ? 'Saldo REAL' : 'Saldo de práctica (Demo)';
+  }
+  $('avisoSim').innerHTML = D.fuente && D.fuente.startsWith('SIMULADO')
+    ? '<div class="aviso">Modo simulado: agrega IQ_EMAIL e IQ_PASSWORD en Railway para conectar tu cuenta.</div>' : '';
+
+  $('mManual').classList.toggle('on', modo==='manual');
+  $('mAuto').classList.toggle('on', modo==='auto');
+  $('bot').hidden = modo !== 'auto';
+  pintarBot();
+  pintarSenales();
+}
+
+function pintarBot(){
+  const b = D.bot, c = b.config;
+  $('bot').classList.toggle('vivo', b.activo);
+  $('botTitulo').textContent = b.activo ? 'Bot operando' : 'Bot apagado';
+  $('botCuenta').textContent = D.cuenta ? (D.cuenta==='REAL' ? 'Cuenta Real' : 'Cuenta Demo') : '';
+  $('botMsg').textContent = b.mensaje;
+  $('nRonda').textContent = b.ronda; $('nOps').textContent = b.ops_ronda; $('nOpsMax').textContent = c.ops_ronda;
+
+  // slots: resultados de la ronda actual (el historial viene del más nuevo al más viejo)
+  const deRonda = b.historial.filter(o => o.ronda === b.ronda).reverse();
+  const n = Math.max(c.ops_ronda, deRonda.length);
+  let html = '';
+  for(let i=0;i<n;i++){
+    const o = deRonda[i];
+    const cls = o ? ({ganada:'g', perdida:'p'}[o.resultado] || 'e') : (b.en_curso && i===deRonda.length ? 'ahora' : '');
+    html += `<div class="slot ${cls}" title="${o ? esc(o.activo+' '+o.resultado) : ''}"></div>`;
+  }
+  $('slots').innerHTML = html;
+  $('slots').style.gridTemplateColumns = `repeat(${Math.min(10,n)},1fr)`;
+  $('vidas').innerHTML = Array.from({length:c.max_perdidas}, (_,i) => `<i class="vida ${i<b.perdidas_ronda?'usada':''}"></i>`).join('');
+  $('vidasTxt').textContent = `${b.perdidas_ronda} de ${c.max_perdidas}`;
+
+  const t = b.total;
+  $('tG').textContent = t.ganadas; $('tP').textContent = t.perdidas;
+  $('tN').textContent = (t.neto>0?'+':t.neto<0?'−':'') + '$' + dinero(Math.abs(t.neto));
+  $('tN').style.color = t.neto>0 ? 'var(--up)' : t.neto<0 ? 'var(--down)' : '';
+  $('tA').textContent = t.acierto==null ? '—' : t.acierto+'%';
+
+  $('curso').innerHTML = b.en_curso
+    ? `<div class="curso">⏳ En curso: <b>${esc(b.en_curso.activo)}</b> ${b.en_curso.direccion==='SUBE'?'▲ SUBE':'▼ BAJA'} · $${b.en_curso.monto} · prob. ${b.en_curso.p}% · paga ${b.en_curso.pago}%</div>` : '';
+
+  // ajustes: se muestran los del bot y se bloquean mientras opera
+  const sel = $('cPar');
+  const pares = ['AUTO', ...D.pares];
+  if(sel.options.length !== pares.length){
+    sel.innerHTML = pares.map(p => `<option value="${esc(p)}">${p==='AUTO' ? 'Automático: el más rentable en ese minuto' : esc(p)}</option>`).join('');
+  }
+  for(const [id, val] of [['cMonto',c.monto],['cOps',c.ops_ronda],['cPerd',c.max_perdidas],['cConf',c.confianza_min],['cPar',c.par]]){
+    const el = $(id);
+    if(b.activo){ el.value = val; }
+    el.disabled = b.activo;
+  }
+  const ba = $('bAccion');
+  ba.textContent = b.activo ? 'Apagar bot' : 'Encender bot';
+  ba.className = 'accion' + (b.activo ? ' parar' : '');
+
+  // historial
+  const h = b.historial;
+  $('hHist').hidden = $('hist').hidden = !(modo==='auto' || h.length);
+  $('hist').innerHTML = h.length ? h.map(o => {
+    const hora = new Date(o.hora*1000).toLocaleTimeString('es-CO',{hour:'2-digit',minute:'2-digit'});
+    const signo = o.ganancia>0 ? '+' : o.ganancia<0 ? '−' : '';
+    const ico = {ganada:'✓', perdida:'✕', empate:'=', desconocido:'?'}[o.resultado] || '?';
+    return `<div class="op ${o.resultado}"><div class="ico">${ico}</div>
+      <div><b>${esc(o.activo)}</b> ${o.direccion==='SUBE'?'▲ sube':'▼ baja'}
+      <div class="det">${hora}, $${o.monto} en ${o.cuenta==='REAL'?'Real':'Demo'}, ronda ${o.ronda}</div>
+      <div class="det">Prob. ${o.p}%, paga ${o.pago}%</div></div>
+      <div class="res">${signo}$${dinero(Math.abs(o.ganancia))}</div></div>`;
+  }).join('') : '<div class="vacio">Aquí verás cada operación del bot, ganada o perdida.</div>';
+}
+
+function pintarSenales(){
+  $('tabs').innerHTML = D.timeframes.map(t =>
+    `<button class="${String(t)===tf?'on':''}" onclick="tf='${t}';pintar()">Velas de ${fmtTf(t)}</button>`).join('');
+  let filas = D.resultados[tf] || [];
+  if($('solo').checked) filas = filas.filter(f => !f.error && f.senal !== 'ESPERAR');
+  if(!filas.length){ $('senales').innerHTML = '<div class="sen">Todavía no hay señales. El primer escaneo tarda unos segundos.</div>'; return; }
+  const abiertos = new Set([...document.querySelectorAll('#senales details[open]')].map(d => d.dataset.a));
+  $('senales').innerHTML = filas.map(f => {
+    if(f.error) return `<div class="sen cerrado"><div class="sen-top"><span class="par">${esc(f.activo)}</span><span class="sub">${esc(f.error)}</span></div></div>`;
+    const cls = f.senal.startsWith('SUBE') ? 'up' : f.senal.startsWith('BAJA') ? 'down' : 'wait';
+    const bt = f.backtest;
+    const acc = bt.acierto_pct == null ? 'sin datos' : `${bt.acierto_pct}% (${bt.aciertos}/${bt.senales})`;
+    const det = f.detalle.map(x => `<tr><td>${esc(x.factor)}</td><td class="sub">${esc(x.lectura)}</td><td class="${x.sesgo}">${x.sesgo}</td></tr>`).join('');
+    return `<div class="sen">
+      <div class="sen-top"><span class="par">${esc(f.activo)}</span><span class="chip ${cls}">${f.senal}</span></div>
+      <div class="barra"><i style="width:${f.prob_sube}%"></i><u></u></div>
+      <div class="sen-pie"><span class="u">▲ Sube ${f.prob_sube}%</span><span class="d">Baja ${f.prob_baja}% ▼</span></div>
+      <div class="sub" style="margin-top:4px">Confianza <span class="c-${f.confianza}">${f.confianza}</span>, acierto histórico ${acc}</div>
+      <details data-a="${esc(f.activo)}" ${abiertos.has(f.activo)?'open':''}><summary>Ver por qué</summary><table>${det}</table></details>
+    </div>`;
+  }).join('');
+}
+
+$('solo').addEventListener('change', () => D && pintar());
+cargar();
+setInterval(cargar, 3000);
+</script>
+</body>
+</html>
