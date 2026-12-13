@@ -42,7 +42,7 @@
         <canvas id="core"></canvas>
         <div class="hero-over">
           <div class="hero-top">
-            <button id="asset-btn" class="chip asset" type="button">Elegir mercado ▾</button>
+            <div class="chip asset">Mercado elegido en Auto</div>
             <div class="price"><small>Precio</small><b id="price">—</b></div>
           </div>
           <div class="hero-mid">
@@ -81,7 +81,7 @@
       </div>
 
       <div class="card glass">
-        <div class="card-h"><h3>Escáner de mercados</h3><small class="muted" id="scan-note">ordenado por valor esperado</small></div>
+        <div class="card-h"><h3>Escáner de mercados</h3><small class="muted" id="scan-note">solo analiza el mercado elegido</small></div>
         <div id="scanner" class="scanner"></div>
       </div>
     </section>
@@ -106,6 +106,11 @@
           <button data-mode="manual" type="button">Manual · señales</button>
           <button data-mode="auto" type="button">Automático</button>
         </div>
+
+        <div class="card-h"><h3>Mercado que voy a analizar / operar</h3></div>
+        <button id="asset-btn" class="chip asset" type="button">Elegir mercado ▾</button>
+        <p class="tiny muted">El mercado que elijas será el único que se analizará. En Automático, el piloto también operará únicamente en ese mercado.</p>
+
         <button id="btn-pilot" class="btn pilot" type="button">▶ INICIAR PILOTO</button>
         <div id="pilot-status" class="status-line">Detenido</div>
         <div class="dots" id="dots"></div>
@@ -120,7 +125,7 @@
 
       <div class="card glass">
         <div class="card-h"><h3>Ajustes del piloto</h3></div>
-        <p class="tiny muted">Primero selecciona el mercado desde Radar. Aquí decides si el piloto respeta ese mercado o busca automáticamente otro.</p>
+        <p class="tiny muted">El mercado se elige arriba. Puedes cambiarlo cuando quieras; el piloto no cambiará a otro mercado por su cuenta.</p>
         <div class="grid2">
           <label>Stake (USD)<input id="s-stake" type="number" min="1" step="1" inputmode="decimal"></label>
           <label>Expiración<select id="s-expiry"></select></label>
@@ -134,11 +139,11 @@
         <label class="range">Ventaja mínima para dar señal: <b id="s-edge-v">3.0%</b> sobre 50%
           <input id="s-edge" type="range" min="0" max="12" step="0.5"></label>
         <div class="toggles">
-          <label class="tg"><input id="s-autopick" type="checkbox"><span></span>Buscar automáticamente el mejor mercado</label>
+          <label class="tg"><input id="s-autopick" type="checkbox"><span></span>Elegir automáticamente la mejor entrada en el mercado elegido</label>
           <label class="tg"><input id="s-autocont" type="checkbox"><span></span>Si la ronda sale bien, seguir con otra</label>
           <label class="tg"><input id="s-otc" type="checkbox"><span></span>Incluir mercados OTC</label>
         </div>
-        <p class="tiny muted">Desactivado: opera solo en el mercado que elegiste. Activado: el piloto puede cambiar al mercado que el escáner considere mejor.</p>
+        <p class="tiny muted">Esta opción no cambia de mercado: solo afecta cómo el piloto toma la señal del mercado seleccionado.</p>
       </div>
 
       <div class="card glass">
