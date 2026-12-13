@@ -8,10 +8,47 @@
 <meta name="color-scheme" content="dark">
 <title>NEXUS AI · Radar de mercado</title>
 <link rel="stylesheet" href="/static/style.css">
+<style>
+.topbar {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:10px;
+}
+.topbar .asset {
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  min-height:38px;
+  max-width:180px;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+  background:rgba(61,224,255,.14);
+  border:1px solid rgba(61,224,255,.55);
+  color:#e8fbff;
+  font-weight:700;
+  cursor:pointer;
+  flex-shrink:0;
+}
+.topbar .top-right {
+  display:flex;
+  align-items:center;
+  gap:7px;
+  flex-wrap:wrap;
+}
+@media(max-width:480px) {
+  .topbar {gap:8px}
+  .topbar .logo {font-size:15px}
+  .topbar .asset {font-size:11px;padding:7px 9px;max-width:145px}
+  .topbar .top-right {gap:5px}
+}
+</style>
 </head>
 <body>
 
-<!-- ============ LOGIN ============ -->
+<!-- LOGIN -->
 <div id="login" class="overlay">
   <canvas id="bg" aria-hidden="true"></canvas>
   <form class="login-card glass" id="login-form" autocomplete="off">
@@ -23,11 +60,18 @@
   </form>
 </div>
 
-<!-- ============ APP ============ -->
+<!-- APP -->
 <div id="app" hidden>
   <div id="real-banner" class="real-banner" hidden>⚠ CUENTA REAL · dinero de verdad en juego</div>
+
   <header class="topbar">
     <div class="logo"><span class="logo-mark"></span>NEXUS<b>AI</b></div>
+
+    <!-- SELECTOR DE MERCADO SIEMPRE VISIBLE -->
+    <button id="asset-btn" class="chip asset" type="button">
+      Elegir mercado ▾
+    </button>
+
     <div class="top-right">
       <span id="pill-conn" class="pill off">sin conexión</span>
       <span id="pill-src" class="pill">—</span>
@@ -36,13 +80,12 @@
   </header>
 
   <main>
-    <!-- ============ RADAR ============ -->
+    <!-- RADAR -->
     <section id="tab-radar" class="tab active">
       <div class="card hero glass">
         <canvas id="core"></canvas>
         <div class="hero-over">
           <div class="hero-top">
-            <button id="asset-btn" class="chip asset" type="button">—</button>
             <div class="price"><small>Precio</small><b id="price">—</b></div>
           </div>
           <div class="hero-mid">
@@ -51,7 +94,13 @@
             <div id="sig-sub" class="sig-sub">Entra en la pestaña Cuenta y pulsa el simulador para probar</div>
           </div>
           <div class="hero-bot">
-            <div class="ring" id="ring"><svg viewBox="0 0 36 36"><circle class="rb" cx="18" cy="18" r="15.5"/><circle id="ring-fg" class="rf" cx="18" cy="18" r="15.5"/></svg><b id="ring-t">--</b></div>
+            <div class="ring" id="ring">
+              <svg viewBox="0 0 36 36">
+                <circle class="rb" cx="18" cy="18" r="15.5"/>
+                <circle id="ring-fg" class="rf" cx="18" cy="18" r="15.5"/>
+              </svg>
+              <b id="ring-t">--</b>
+            </div>
             <small class="muted">próxima vela</small>
           </div>
         </div>
@@ -59,9 +108,14 @@
 
       <div class="card glass" id="sig-card">
         <div class="probbar" aria-label="Probabilidad de bajar o subir">
-          <div class="pb-down" id="pb-down"></div><div class="pb-up" id="pb-up"></div><i id="pb-mark"></i>
+          <div class="pb-down" id="pb-down"></div>
+          <div class="pb-up" id="pb-up"></div>
+          <i id="pb-mark"></i>
         </div>
-        <div class="pb-lbl"><span class="red">▼ BAJA <b id="pd-v">—</b></span><span class="green"><b id="pu-v">—</b> SUBE ▲</span></div>
+        <div class="pb-lbl">
+          <span class="red">▼ BAJA <b id="pd-v">—</b></span>
+          <span class="green"><b id="pu-v">—</b> SUBE ▲</span>
+        </div>
         <div class="metrics">
           <div class="m"><small>Prob. de ganar</small><b id="m-pwin">—</b></div>
           <div class="m"><small>Equilibrio payout</small><b id="m-be">—</b></div>
@@ -81,25 +135,34 @@
       </div>
 
       <div class="card glass">
-        <div class="card-h"><h3>Escáner de mercados</h3><small class="muted" id="scan-note">ordenado por valor esperado</small></div>
+        <div class="card-h">
+          <h3>Escáner de mercados</h3>
+          <small class="muted" id="scan-note">ordenado por valor esperado</small>
+        </div>
         <div id="scanner" class="scanner"></div>
       </div>
     </section>
 
-    <!-- ============ MERCADO 3D ============ -->
+    <!-- MERCADO 3D -->
     <section id="tab-3d" class="tab">
       <div class="card glass market-card">
-        <div class="card-h"><h3>Mercado 3D</h3><small class="muted">arrastra para girar</small></div>
+        <div class="card-h">
+          <h3>Mercado 3D</h3>
+          <small class="muted">arrastra para girar</small>
+        </div>
         <div class="canvas-wrap">
           <canvas id="market"></canvas>
-          <div class="mk-labels"><span id="mk-hi">—</span><span id="mk-lo">—</span></div>
+          <div class="mk-labels">
+            <span id="mk-hi">—</span>
+            <span id="mk-lo">—</span>
+          </div>
         </div>
         <div id="mk-chips" class="chips"></div>
         <div class="legend"><i class="g"></i> vela alcista <i class="r"></i> vela bajista <i class="c"></i> pronóstico IA</div>
       </div>
     </section>
 
-    <!-- ============ AUTO ============ -->
+    <!-- AUTO -->
     <section id="tab-auto" class="tab">
       <div class="card glass">
         <div class="seg" id="seg-mode">
@@ -130,8 +193,10 @@
           <label>Payout mínimo (%)<input id="s-minpayout" type="number" min="0" max="100" inputmode="numeric"></label>
           <label>Pausa entre ops (s)<input id="s-cooldown" type="number" min="0" max="120" inputmode="numeric"></label>
         </div>
-        <label class="range">Ventaja mínima para dar señal: <b id="s-edge-v">3.0%</b> sobre 50%
-          <input id="s-edge" type="range" min="0" max="12" step="0.5"></label>
+        <label class="range">
+          Ventaja mínima para dar señal: <b id="s-edge-v">3.0%</b> sobre 50%
+          <input id="s-edge" type="range" min="0" max="12" step="0.5">
+        </label>
         <div class="toggles">
           <label class="tg"><input id="s-autopick" type="checkbox"><span></span>Selección automática: operar solo en el mercado elegido</label>
           <label class="tg"><input id="s-autocont" type="checkbox"><span></span>Si la ronda sale bien, seguir con otra</label>
@@ -149,10 +214,13 @@
       </div>
     </section>
 
-    <!-- ============ CHAT ============ -->
+    <!-- CHAT -->
     <section id="tab-chat" class="tab">
       <div class="card glass chat-card">
-        <div class="card-h"><h3>Analista NEXUS</h3><small class="muted" id="chat-engine">analista local</small></div>
+        <div class="card-h">
+          <h3>Analista NEXUS</h3>
+          <small class="muted" id="chat-engine">analista local</small>
+        </div>
         <div id="msgs" class="msgs"></div>
         <div class="quick" id="quick">
           <button type="button">¿Qué señal hay ahora?</button>
@@ -167,7 +235,7 @@
       </div>
     </section>
 
-    <!-- ============ CUENTA ============ -->
+    <!-- CUENTA -->
     <section id="tab-account" class="tab">
       <div class="card glass">
         <div class="card-h"><h3>Conexión</h3></div>
@@ -185,7 +253,8 @@
           </label>
           <div id="real-box" hidden>
             <label class="full">Para operar en REAL escribe: <b id="real-phrase">OPERAR REAL</b>
-              <input id="real-confirm" type="text" autocomplete="off" autocapitalize="characters"></label>
+              <input id="real-confirm" type="text" autocomplete="off" autocapitalize="characters">
+            </label>
             <p class="tiny warn" id="real-note"></p>
           </div>
           <details class="how">
@@ -201,6 +270,7 @@
         <button id="btn-connect" class="btn primary wide" type="button">Conectar</button>
         <div id="conn-msg" class="status-line"></div>
       </div>
+
       <div class="card glass">
         <div class="card-h"><h3>Seguridad</h3></div>
         <ul class="safe">
@@ -223,13 +293,19 @@
   </nav>
 </div>
 
-<!-- selector de activos -->
+<!-- MENÚ DESPLEGABLE DE MERCADOS -->
 <div id="sheet" class="sheet" hidden>
   <div class="sheet-bg"></div>
-  <div class="sheet-body glass"><div class="card-h"><h3>Elegir activo</h3><button id="sheet-x" class="chip" type="button">Cerrar</button></div><div id="sheet-list" class="scanner"></div></div>
+  <div class="sheet-body glass">
+    <div class="card-h">
+      <h3>Elegir mercado</h3>
+      <button id="sheet-x" class="chip" type="button">Cerrar</button>
+    </div>
+    <div id="sheet-list" class="scanner"></div>
+  </div>
 </div>
-<div id="toast" class="toast" hidden></div>
 
+<div id="toast" class="toast" hidden></div>
 <script src="/static/app.js"></script>
 </body>
 </html>
