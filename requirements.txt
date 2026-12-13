@@ -1,8 +1,0 @@
-flask>=3.0
-gunicorn>=21
-python-dotenv
-undetected-chromedriver
-selenium
-websockets
-aiohttp
-requests
