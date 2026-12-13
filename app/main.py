@@ -1,209 +1,257 @@
 
-"""NEXUS AI · servidor (Starlette/ASGI). Arranque: uvicorn app.main:app"""
+"""Escáner de mercados: analiza únicamente el activo elegido por el usuario."""
 from __future__ import annotations
 
-import asyncio
-import base64
-import hashlib
-import hmac
-import json
 import logging
-import os
+import threading
 import time
-from collections import defaultdict
+from typing import Dict, List, Optional
 
-from starlette.applications import Starlette
-from starlette.concurrency import run_in_threadpool
-from starlette.requests import Request
-from starlette.responses import FileResponse, JSONResponse, StreamingResponse
-from starlette.routing import Mount, Route
-from starlette.staticfiles import StaticFiles
+from . import brain
+from .settings import bar_for
 
-from . import chat, config
-from .engine import Engine
-from .settings import EXPIRIES
-
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
-log = logging.getLogger("nexus")
-
-STATIC = os.path.join(os.path.dirname(__file__), "static")
-engine = Engine()
-
-# ----------------------------------------------------------------------------- auth
-_fails: dict = defaultdict(list)
+log = logging.getLogger("nexus.scanner")
 
 
-def make_token() -> str:
-    exp = int(time.time()) + config.TOKEN_TTL
-    sig = hmac.new(config.SECRET_KEY.encode(), str(exp).encode(), hashlib.sha256).hexdigest()
-    return base64.urlsafe_b64encode(f"{exp}.{sig}".encode()).decode()
+class Scanner:
+    def __init__(self, engine):
+        self.e = engine
+        self.results: Dict[str, dict] = {}
+        self.bars_cache: Dict[str, dict] = {}
+        self.universe: List[str] = []
+        self._rr = 0
+        self._stop = threading.Event()
+        self._thread: Optional[threading.Thread] = None
+        self._sig = None
+        self.shadow_pending: List[dict] = []
+        self.shadow = {"n": 0, "wins": 0}
+        self._shadow_last: Dict[str, int] = {}
 
+    def start(self):
+        self._stop.clear()
+        self._thread = threading.Thread(target=self._loop, name="scanner", daemon=True)
+        self._thread.start()
 
-def check_token(tok: str | None) -> bool:
-    if not tok:
-        return False
-    try:
-        exp, sig = base64.urlsafe_b64decode(tok.encode()).decode().split(".", 1)
-        good = hmac.new(config.SECRET_KEY.encode(), exp.encode(), hashlib.sha256).hexdigest()
-        return hmac.compare_digest(sig, good) and int(exp) > time.time()
-    except Exception:
-        return False
+    def stop(self):
+        self._stop.set()
 
+    def reset(self):
+        self.results.clear()
+        self.bars_cache.clear()
+        self.universe = []
+        self.shadow_pending.clear()
+        self.shadow = {"n": 0, "wins": 0}
+        self._shadow_last.clear()
 
-def authed(request: Request) -> bool:
-    h = request.headers.get("authorization", "")
-    tok = h[7:] if h.lower().startswith("bearer ") else request.query_params.get("token")
-    return check_token(tok)
-
-
-def need_auth(fn):
-    async def wrapper(request: Request):
-        if not authed(request):
-            return JSONResponse({"ok": False, "error": "No autorizado"}, status_code=401)
-        return await fn(request)
-    return wrapper
-
-
-async def body(request: Request) -> dict:
-    try:
-        d = await request.json()
-        return d if isinstance(d, dict) else {}
-    except Exception:
-        return {}
-
-
-# ----------------------------------------------------------------------------- rutas
-async def index(request: Request):
-    return FileResponse(os.path.join(STATIC, "index.html"), headers={"Cache-Control": "no-store"})
-
-
-async def health(request: Request):
-    return JSONResponse({"ok": True, "t": time.time()})
-
-
-async def login(request: Request):
-    ip = request.client.host if request.client else "?"
-    now = time.time()
-    _fails[ip] = [t for t in _fails[ip] if now - t < 300]
-    if len(_fails[ip]) >= 8:
-        return JSONResponse({"ok": False, "error": "Demasiados intentos. Espera 5 minutos."}, status_code=429)
-    d = await body(request)
-    if hmac.compare_digest(str(d.get("password", "")), config.APP_PASSWORD):
-        return JSONResponse({"ok": True, "token": make_token()})
-    _fails[ip].append(now)
-    return JSONResponse({"ok": False, "error": "Contraseña incorrecta"}, status_code=401)
-
-
-@need_auth
-async def state(request: Request):
-    return JSONResponse(engine.snapshot())
-
-
-@need_auth
-async def stream(request: Request):
-    async def gen():
-        yield "retry: 2000\n\n"
-        while True:
-            if await request.is_disconnected():
-                break
+    # ------------------------------------------------------------------
+    def _loop(self):
+        while not self._stop.is_set():
+            t0 = time.time()
             try:
-                data = json.dumps(engine.snapshot(), default=str)
-                yield f"data: {data}\n\n"
+                self._tick()
             except Exception:
-                log.exception("snapshot")
-            await asyncio.sleep(1.0)
-    return StreamingResponse(gen(), media_type="text/event-stream",
-                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+                log.exception("scanner tick")
+            self._stop.wait(max(0.2, 1.0 - (time.time() - t0)))
 
+    def _universe(self, assets: dict) -> List[str]:
+        s = self.e.settings
+        candidates = [
+            (sym, info) for sym, info in assets.items()
+            if info.get("available")
+            and info.get("payout", 0) * 100 >= s.min_payout
+            and (s.include_otc or not sym.endswith("_otc"))
+        ]
 
-@need_auth
-async def connect(request: Request):
-    d = await body(request)
-    ok, msg = await run_in_threadpool(
-        engine.connect, d.get("source", "sim"), d.get("account", "demo"), d.get("ssid"), d.get("confirm"))
-    return JSONResponse({"ok": ok, "message": msg}, status_code=200 if ok else 400)
+        # La lista conserva los mercados disponibles para poder elegirlos.
+        # No se analizan todos: el análisis se hace únicamente más abajo
+        # sobre s.selected.
+        candidates.sort(key=lambda item: -item[1].get("payout", 0))
+        universe = [sym for sym, _ in candidates]
 
+        # Si el usuario eligió un activo disponible que no cumple el filtro,
+        # lo mantenemos en la lista para no perder su selección.
+        if (s.selected and s.selected in assets
+                and assets[s.selected].get("available")
+                and s.selected not in universe):
+            universe.append(s.selected)
 
-@need_auth
-async def set_config(request: Request):
-    d = await body(request)
-    changed = engine.settings.update(d)
-    if "mode" in changed and engine.settings.mode != "auto":
-        engine.trader.stop("Modo manual")
-    return JSONResponse({"ok": True, "changed": changed, "settings": engine.settings.as_dict()})
+        return universe
 
+    def _tick(self):
+        broker = self.e.broker
+        if not broker or not broker.connected():
+            return
 
-@need_auth
-async def select(request: Request):
-    d = await body(request)
-    a = d.get("asset")
-    if a and a in (engine.broker.assets() if engine.broker else {}):
-        engine.settings.selected = a
+        s = self.e.settings
+        sig = (s.expiry, s.min_edge)
+        if sig != self._sig:
+            self._sig = sig
+            self.results.clear()
 
-        # Al elegir un mercado manualmente, el piloto debe respetar ese mercado.
-        engine.settings.auto_pick = False
+        assets = broker.assets()
+        self.universe = self._universe(assets)
 
-        engine.log("info", f"Mercado seleccionado: {a}")
-        return JSONResponse({
-            "ok": True,
-            "selected": a,
-            "auto_pick": False
+        # Si el mercado seleccionado dejó de estar disponible, escoger
+        # el primero disponible. No se cambia mientras siga disponible.
+        if (not s.selected or s.selected not in assets
+                or not assets[s.selected].get("available")):
+            s.selected = self.universe[0] if self.universe else None
+
+        # Suscribirse únicamente al mercado seleccionado.
+        if s.selected:
+            broker.subscribe(s.selected)
+
+        # Los demás mercados permanecen en la lista desplegable, pero
+        # no reciben análisis ni señales hasta que el usuario los elija.
+        for asset in self.universe:
+            if asset == s.selected:
+                continue
+
+            info = assets.get(asset) or {}
+            self.results[asset] = {
+                "ok": False,
+                "reason": "No seleccionado; elige este mercado para analizarlo",
+                "asset": asset,
+                "name": info.get("name", asset),
+                "payout": float(info.get("payout") or 0),
+                "direction": "WAIT",
+                "p_up": None,
+                "ev": None,
+                "grade": None,
+                "regime": "elige para analizar",
+                "ts": time.time(),
+            }
+
+        if s.selected:
+            self._analyze(s.selected, assets.get(s.selected) or {})
+
+        self._shadow_eval()
+
+    def _analyze(self, asset: str, info: dict):
+        s = self.e.settings
+        bar, horizon = bar_for(s.expiry)
+
+        bars = self.e.broker.bars(asset, bar, 400, closed_only=True)
+        if not bars or len(bars["c"]) == 0:
+            self.results[asset] = {
+                "ok": False,
+                "reason": "Sin datos todavía",
+                "asset": asset,
+                "name": info.get("name", asset),
+                "payout": float(info.get("payout") or 0),
+                "direction": "WAIT",
+                "p_up": None,
+                "ev": None,
+                "grade": None,
+                "regime": "esperando datos",
+                "ts": time.time(),
+            }
+            return
+
+        self.bars_cache[asset] = bars
+        key = (int(bars["t"][-1]), bar, horizon, s.min_edge)
+        previous = self.results.get(asset)
+
+        if previous and previous.get("_key") == key and previous.get("ok"):
+            previous["ts"] = time.time()
+            return
+
+        payout = float(info.get("payout") or 0.85)
+        result = brain.analyze(bars, payout, horizon, s.min_edge)
+        result.update(
+            asset=asset,
+            name=info.get("name", asset),
+            payout=payout,
+            bar=bar,
+            expiry=s.expiry,
+            ts=time.time(),
+            _key=key,
+        )
+        self.results[asset] = result
+        self._shadow_record(result)
+
+    # ------------------------------------------------------------------
+    # Marcador de señales
+    def _shadow_record(self, result: dict):
+        if not result.get("ok") or result.get("direction") == "WAIT":
+            return
+
+        asset = result["asset"]
+        key = result["bar_key"]
+
+        if self._shadow_last.get(asset) == key:
+            return
+
+        if (self._shadow_last.get(asset, 0)
+                and time.time() - self._shadow_last.get(asset + "_ts", 0) < result["expiry"]):
+            return
+
+        price = self.e.broker.price(asset)
+        if price is None:
+            return
+
+        self._shadow_last[asset] = key
+        self._shadow_last[asset + "_ts"] = time.time()
+        self.shadow_pending.append({
+            "asset": asset,
+            "dir": result["direction"],
+            "open": price,
+            "due": time.time() + result["expiry"],
         })
-    return JSONResponse({"ok": False, "error": "Activo no disponible"}, status_code=400)
 
+    def _shadow_eval(self):
+        now = time.time()
+        keep = []
 
-@need_auth
-async def trader_start(request: Request):
-    ok, msg = engine.trader.start()
-    return JSONResponse({"ok": ok, "message": msg}, status_code=200 if ok else 400)
+        for pending in self.shadow_pending:
+            if now < pending["due"]:
+                keep.append(pending)
+                continue
 
+            price = self.e.broker.price(pending["asset"])
+            if price is None or price == pending["open"]:
+                continue
 
-@need_auth
-async def trader_stop(request: Request):
-    engine.trader.stop("Detenido por ti")
-    return JSONResponse({"ok": True})
+            win = (price > pending["open"]) == (pending["dir"] == "CALL")
+            self.shadow["n"] += 1
+            self.shadow["wins"] += int(win)
 
+        self.shadow_pending = keep[-200:]
 
-@need_auth
-async def trade(request: Request):
-    d = await body(request)
-    ok, msg = await run_in_threadpool(engine.trader.manual, str(d.get("direction", "")))
-    return JSONResponse({"ok": ok, "message": msg}, status_code=200 if ok else 400)
+    # ------------------------------------------------------------------
+    def best(self, max_age: float) -> Optional[dict]:
+        now = time.time()
+        candidates = [
+            result for result in self.results.values()
+            if result.get("ok")
+            and result.get("direction") in ("CALL", "PUT")
+            and now - result["ts"] <= max_age
+        ]
+        candidates.sort(key=lambda result: -result["ev"])
+        return candidates[0] if candidates else None
 
+    def ranking(self) -> List[dict]:
+        output = []
 
-@need_auth
-async def chat_route(request: Request):
-    d = await body(request)
-    msg = str(d.get("message", "")).strip()
-    if not msg:
-        return JSONResponse({"ok": False, "error": "Mensaje vacío"}, status_code=400)
-    ctx = engine.context_text()
-    r = await run_in_threadpool(chat.reply, msg, d.get("history") or [], ctx)
-    return JSONResponse({"ok": True, **r})
+        for asset in self.universe:
+            result = self.results.get(asset)
+            if not result:
+                continue
 
+            output.append({
+                "asset": asset,
+                "name": result.get("name", asset),
+                "payout": round(result.get("payout", 0) * 100),
+                "ok": result.get("ok", False),
+                "p_up": result.get("p_up"),
+                "direction": result.get("direction", "WAIT"),
+                "ev": result.get("ev"),
+                "grade": result.get("grade"),
+                "regime": result.get("regime"),
+                "price": self.e.broker.price(asset),
+            })
 
-async def meta(request: Request):
-    return JSONResponse({"expiries": list(EXPIRIES), "real_phrase": config.REAL_CONFIRM_PHRASE})
-
-
-routes = [
-    Route("/", index),
-    Route("/api/health", health),
-    Route("/api/meta", meta),
-    Route("/api/login", login, methods=["POST"]),
-    Route("/api/state", state),
-    Route("/api/stream", stream),
-    Route("/api/connect", connect, methods=["POST"]),
-    Route("/api/config", set_config, methods=["POST"]),
-    Route("/api/select", select, methods=["POST"]),
-    Route("/api/trader/start", trader_start, methods=["POST"]),
-    Route("/api/trader/stop", trader_stop, methods=["POST"]),
-    Route("/api/trade", trade, methods=["POST"]),
-    Route("/api/chat", chat_route, methods=["POST"]),
-    Mount("/static", StaticFiles(directory=STATIC), name="static"),
-]
-
-app = Starlette(routes=routes)
-
-if config.GENERATED_PASSWORD:
-    log.warning("APP_PASSWORD no está definido. Contraseña temporal de esta sesión: %s", config.APP_PASSWORD)
+        output.sort(
+            key=lambda item: -(item["ev"] if item["ev"] is not None else -9)
+        )
+        return output
