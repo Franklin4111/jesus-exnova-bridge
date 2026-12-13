@@ -1,0 +1,104 @@
+<!DOCTYPE html><html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Jesús Pocket Option</title>
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#070b14;--card:rgba(18,26,46,.72);--ln:rgba(120,160,255,.18);--tx:#e8eeff;--mu:#7f8db3;--buy:#19f08a;--sell:#ff4d6a;--gold:#ffc83d;--ac:#4d8dff}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% -10%,#14234a,var(--bg) 60%);color:var(--tx);font-family:'Chakra Petch',system-ui,sans-serif;min-height:100vh}
+#bot{position:fixed;inset:0;z-index:0;pointer-events:none}
+header{position:relative;z-index:2;text-align:center;padding:18px 12px 4px}
+h1{margin:0;font-size:clamp(24px,5vw,40px);letter-spacing:.04em;text-shadow:0 0 24px var(--ac)}
+.bal{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:8px}
+.pill{background:var(--card);border:1px solid var(--ln);border-radius:12px;padding:6px 14px;font-size:14px}
+.pill b{color:var(--gold)}.on{box-shadow:0 0 14px var(--ac);border-color:var(--ac)}
+nav{position:relative;z-index:2;display:flex;gap:6px;justify-content:center;flex-wrap:wrap;padding:10px}
+nav button{background:var(--card);color:var(--mu);border:1px solid var(--ln);padding:9px 16px;border-radius:10px;font:600 14px inherit;font-family:inherit;cursor:pointer;transition:.2s}
+nav button.a{color:#fff;background:linear-gradient(135deg,#2c5bd6,#6a3de0);transform:translateY(-2px);box-shadow:0 8px 20px #2c5bd655}
+main{position:relative;z-index:2;max-width:760px;margin:0 auto;padding:6px 14px 60px}
+.card{background:var(--card);backdrop-filter:blur(10px);border:1px solid var(--ln);border-radius:16px;padding:16px;margin-bottom:14px;box-shadow:0 18px 40px #0008;transform:perspective(900px) rotateX(2deg)}
+.tab{display:none}.tab.a{display:block}
+select,input{width:100%;background:#0c1428;color:var(--tx);border:1px solid var(--ln);border-radius:10px;padding:11px;font:inherit;margin:5px 0 10px}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.btn{width:100%;padding:13px;border:0;border-radius:12px;font:700 15px inherit;font-family:inherit;color:#fff;cursor:pointer;background:linear-gradient(135deg,#2c5bd6,#6a3de0);box-shadow:0 8px 0 #1a2f7a,0 14px 24px #0008;transition:.1s}
+.btn:active{transform:translateY(5px);box-shadow:0 3px 0 #1a2f7a}.btn.r{background:linear-gradient(135deg,#d6304f,#a3153a);box-shadow:0 8px 0 #6b0e26,0 14px 24px #0008}
+.sig{text-align:center;font-size:44px;font-weight:700;margin:8px 0}.COMPRAR{color:var(--buy);text-shadow:0 0 22px var(--buy)}.VENDER{color:var(--sell);text-shadow:0 0 22px var(--sell)}.ESPERAR{color:var(--gold)}
+.meter{height:10px;background:#0c1428;border-radius:8px;overflow:hidden}.meter i{display:block;height:100%;background:linear-gradient(90deg,var(--ac),var(--buy));width:0;transition:.5s}
+.score{display:flex;gap:12px}.score div{flex:1;text-align:center;padding:14px;border-radius:14px;border:1px solid var(--ln)}.score b{display:block;font-size:38px}
+.w{color:var(--buy)}.l{color:var(--sell)}small,li{color:var(--mu);font-size:13px}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:7px 4px;border-bottom:1px solid var(--ln);text-align:left}
+#log{height:300px;overflow:auto}.m{margin:6px 0;padding:8px 12px;border-radius:12px;max-width:85%}.me{background:#2c5bd6;margin-left:auto}.ai{background:#16213d}
+.sw{display:flex;gap:8px}.sw button{flex:1}.err{color:var(--sell);font-size:13px;min-height:18px}
+</style></head><body>
+<canvas id="bot"></canvas>
+<header><h1>🤖 JESÚS POCKET OPTION</h1>
+<div class="bal"><span class="pill" id="bd">DEMO: <b>—</b></span><span class="pill" id="br">REAL: <b>—</b></span></div></header>
+<nav id="nav"><button data-t="s" class="a">📡 Señales</button><button data-t="au">⚙️ Automático</button><button data-t="c">💬 Chat</button><button data-t="h">📜 Historial</button><button data-t="ac">🔐 Cuenta</button></nav>
+<main>
+<section class="tab a" id="s"><div class="card">
+<label>Mercado</label><select class="assets" id="sa"></select>
+<label>Análisis de</label><select id="stf"><option value="5">5 segundos</option><option value="10">10 segundos</option><option value="15">15 segundos</option><option value="30">30 segundos</option><option value="60" selected>1 minuto</option><option value="120">2 minutos</option><option value="180">3 minutos</option><option value="300">5 minutos</option></select>
+<button class="btn" onclick="scan()">🔍 ESCANEAR MERCADO</button>
+<div class="sig ESPERAR" id="sg">—</div><div class="meter"><i id="cf"></i></div>
+<p id="sp" style="text-align:center"></p><ul id="rs"></ul><div class="err" id="se"></div></div></section>
+
+<section class="tab" id="au"><div class="card">
+<div class="score"><div><small>Ganadas</small><b class="w" id="aw">0</b></div><div><small>Perdidas</small><b class="l" id="al">0</b></div></div>
+<p>Estado: <b id="ast">Apagado</b> · Ciclo <span id="acy">0/20</span> · Pérdidas ciclo <span id="alc">0/4</span></p>
+<label>Mercado automático</label><select class="assets" id="aa"></select>
+<div class="row"><div><label>Monto ($)</label><input id="am" type="number" value="1" min="1"></div>
+<div><label>Duración</label><select id="atf"><option value="15">15 s</option><option value="30">30 s</option><option value="60" selected>1 min</option><option value="180">3 min</option><option value="300">5 min</option></select></div></div>
+<label>Confianza mínima: <span id="mcv">55</span>%</label><input type="range" id="mc" min="35" max="90" value="55" oninput="mcv.textContent=this.value">
+<label><input type="checkbox" id="cr" style="width:auto"> Confirmo operar en REAL (si estoy en modo real)</label>
+<button class="btn" onclick="autoGo()">▶ CONECTAR BOT AUTOMÁTICO</button><br><br>
+<button class="btn r" onclick="post('/api/auto/stop')">■ DETENER</button><div class="err" id="ae"></div>
+<small>Se cierra solo tras 4 pérdidas en el ciclo de 20 operaciones. Solo vuelve a operar cuando tú lo actives.</small></div></section>
+
+<section class="tab" id="c"><div class="card"><div id="log"><div class="m ai">Hola, pregúntame cómo van las operaciones, el saldo o el estado del bot.</div></div>
+<div class="row" style="grid-template-columns:1fr 90px"><input id="cq" placeholder="Escribe…" onkeydown="if(event.key=='Enter')chat()"><button class="btn" style="padding:8px;margin-top:5px" onclick="chat()">Enviar</button></div></div></section>
+
+<section class="tab" id="h"><div class="card"><div class="score"><div><small>Ganadas</small><b class="w" id="hw">0</b></div><div><small>Perdidas</small><b class="l" id="hl">0</b></div></div><br>
+<table><thead><tr><th>Hora</th><th>Mercado</th><th>Op.</th><th>$</th><th>Res.</th><th>Modo</th></tr></thead><tbody id="ht"></tbody></table></div></section>
+
+<section class="tab" id="ac"><div class="card">
+<label>Correo Pocket Option</label><input id="em" type="email" autocomplete="username">
+<label>Contraseña</label><input id="pw" type="password" autocomplete="current-password">
+<button class="btn" onclick="login()">🔗 CONECTAR CUENTA</button><div class="err" id="le"></div><br>
+<div class="sw"><button class="btn" onclick="setMode('demo')">DEMO</button><button class="btn r" onclick="setMode('real')">REAL</button></div>
+<small>Modo activo: <b id="md">demo</b>. Las claves solo viven en la memoria del servidor.</small></div></section>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+async function api(u,b){const r=await fetch(u,b?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}:{});const j=await r.json();if(!r.ok)throw new Error(j.error||'Error');return j}
+const post=(u,b={})=>api(u,b).catch(e=>alert(e.message));
+nav.onclick=e=>{const t=e.target.dataset.t;if(!t)return;document.querySelectorAll('nav button,.tab').forEach(x=>x.classList.remove('a'));e.target.classList.add('a');$(t).classList.add('a')};
+async function login(){le.textContent='Conectando… (puede tardar ~1 min)';try{await api('/api/login',{email:em.value,password:pw.value});le.textContent='';pw.value='';loadAssets();refresh()}catch(e){le.textContent=e.message}}
+async function setMode(m){try{await api('/api/mode',{mode:m,confirm:m=='real'&&confirm('¿Cambiar a cuenta REAL? Se usará dinero real.')});refresh()}catch(e){le.textContent=e.message}}
+async function loadAssets(){try{const a=await api('/api/assets');document.querySelectorAll('.assets').forEach(s=>s.innerHTML=a.map(x=>`<option>${x.symbol}${x.payout?' ('+x.payout+'%)':''}</option>`).join(''))}catch(e){}}
+const sym=s=>s.value.split(' ')[0];
+async function scan(){se.textContent='';sg.textContent='…';try{const j=await api(`/api/signal?asset=${sym(sa)}&tf=${stf.value}`);sg.textContent=j.signal;sg.className='sig '+j.signal;cf.style.width=j.confidence+'%';
+sp.textContent=`Entrada @ ${j.price} · expira en ${stf.value}s · confianza ${j.confidence}%`;rs.innerHTML=j.reasons.map(r=>`<li>${r}</li>`).join('');color(j.signal)}catch(e){se.textContent=e.message;sg.textContent='—'}}
+function autoGo(){ae.textContent='';api('/api/auto/start',{asset:sym(aa),amount:am.value,tf:atf.value,min_conf:mc.value,confirm:cr.checked}).catch(e=>ae.textContent=e.message)}
+async function chat(){const q=cq.value.trim();if(!q)return;cq.value='';log.innerHTML+=`<div class="m me">${q.replace(/</g,'&lt;')}</div>`;const j=await api('/api/chat',{q});log.innerHTML+=`<div class="m ai">${j.a}</div>`;log.scrollTop=1e5}
+async function refresh(){try{const s=await api('/api/state');md.textContent=s.mode;bd.classList.toggle('on',s.mode=='demo');br.classList.toggle('on',s.mode=='real');
+for(const m of['demo','real']){const b=s.balances[m];(m=='demo'?bd:br).innerHTML=`${m.toUpperCase()}: <b>${b?b.balance.toFixed(2)+' '+b.currency:'—'}</b>`}
+const a=s.auto;aw.textContent=hw.textContent=s.wins;al.textContent=hl.textContent=s.losses;ast.textContent=a.status;acy.textContent=a.cycle_trades+'/20';alc.textContent=a.cycle_losses+'/4';
+const h=await api('/api/history');ht.innerHTML=h.map(x=>`<tr><td>${x.time}</td><td>${x.asset}</td><td class="${x.side}">${x.side}</td><td>${x.amount}</td><td class="${x.result=='win'?'w':'l'}">${x.result}</td><td>${x.mode}</td></tr>`).join('')}catch(e){}}
+setInterval(refresh,4000);refresh();loadAssets();
+// ---- Bot 3D ----
+const R=new THREE.WebGLRenderer({canvas:$('bot'),alpha:true,antialias:true}),Sc=new THREE.Scene(),Cm=new THREE.PerspectiveCamera(45,1,.1,100);Cm.position.set(0,0,9);
+Sc.add(new THREE.AmbientLight(0x6688ff,.8));const pl=new THREE.PointLight(0xffffff,1.4);pl.position.set(4,5,6);Sc.add(pl);
+const bot=new THREE.Group(),mat=c=>new THREE.MeshStandardMaterial({color:c,metalness:.7,roughness:.25}),glow=new THREE.MeshBasicMaterial({color:0xffc83d});
+const head=new THREE.Mesh(new THREE.BoxGeometry(2,1.6,1.6),mat(0x2a3a7a));bot.add(head);
+const body=new THREE.Mesh(new THREE.BoxGeometry(1.5,1.2,1.1),mat(0x1b2750));body.position.y=-1.6;bot.add(body);
+[-.5,.5].forEach(x=>{const e=new THREE.Mesh(new THREE.SphereGeometry(.2,16,16),glow);e.position.set(x,.1,.82);bot.add(e)});
+const ant=new THREE.Mesh(new THREE.SphereGeometry(.18,16,16),glow);ant.position.y=1.3;bot.add(ant);
+const stem=new THREE.Mesh(new THREE.CylinderGeometry(.04,.04,.5),mat(0x888888));stem.position.y=1;bot.add(stem);
+const ring=new THREE.Mesh(new THREE.TorusGeometry(2.1,.05,12,60),glow);ring.rotation.x=1.2;bot.add(ring);
+bot.position.set(3.2,-.4,0);bot.scale.setScalar(.9);Sc.add(bot);
+const coins=[];for(let i=0;i<14;i++){const c=new THREE.Mesh(new THREE.CylinderGeometry(.25,.25,.06,24),mat(0xffc83d));c.position.set((Math.random()-.5)*16,(Math.random()-.5)*10,-3-Math.random()*4);c.rotation.x=Math.random()*3;Sc.add(c);coins.push(c)}
+function color(s){glow.color.set(s=='COMPRAR'?0x19f08a:s=='VENDER'?0xff4d6a:0xffc83d)}
+let mx=0,my=0;addEventListener('mousemove',e=>{mx=e.clientX/innerWidth-.5;my=e.clientY/innerHeight-.5});
+function rs_(){R.setSize(innerWidth,innerHeight);Cm.aspect=innerWidth/innerHeight;Cm.updateProjectionMatrix();bot.visible=innerWidth>900}addEventListener('resize',rs_);rs_();
+(function t(){requestAnimationFrame(t);const k=Date.now()/1000;bot.rotation.y=Math.sin(k)*.5+mx;bot.rotation.x=my*.4;bot.position.y=-.4+Math.sin(k*2)*.15;ring.rotation.z=k;coins.forEach(c=>{c.rotation.y+=.03;c.rotation.x+=.01});R.render(Sc,Cm)})();
+</script></body></html>
