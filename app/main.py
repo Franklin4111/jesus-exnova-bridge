@@ -1,3 +1,4 @@
+
 """NEXUS AI · servidor (Starlette/ASGI). Arranque: uvicorn app.main:app"""
 from __future__ import annotations
 
@@ -138,7 +139,16 @@ async def select(request: Request):
     a = d.get("asset")
     if a and a in (engine.broker.assets() if engine.broker else {}):
         engine.settings.selected = a
-        return JSONResponse({"ok": True})
+
+        # Al elegir un mercado manualmente, el piloto debe respetar ese mercado.
+        engine.settings.auto_pick = False
+
+        engine.log("info", f"Mercado seleccionado: {a}")
+        return JSONResponse({
+            "ok": True,
+            "selected": a,
+            "auto_pick": False
+        })
     return JSONResponse({"ok": False, "error": "Activo no disponible"}, status_code=400)
 
 
