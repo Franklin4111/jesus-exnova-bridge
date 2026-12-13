@@ -1,3 +1,4 @@
+
 <!doctype html>
 <html lang="es">
 <head>
@@ -41,7 +42,7 @@
         <canvas id="core"></canvas>
         <div class="hero-over">
           <div class="hero-top">
-            <button id="asset-btn" class="chip asset" type="button">—</button>
+            <button id="asset-btn" class="chip asset" type="button">Elegir mercado ▾</button>
             <div class="price"><small>Precio</small><b id="price">—</b></div>
           </div>
           <div class="hero-mid">
@@ -119,6 +120,7 @@
 
       <div class="card glass">
         <div class="card-h"><h3>Ajustes del piloto</h3></div>
+        <p class="tiny muted">Primero selecciona el mercado desde Radar. Aquí decides si el piloto respeta ese mercado o busca automáticamente otro.</p>
         <div class="grid2">
           <label>Stake (USD)<input id="s-stake" type="number" min="1" step="1" inputmode="decimal"></label>
           <label>Expiración<select id="s-expiry"></select></label>
@@ -132,10 +134,11 @@
         <label class="range">Ventaja mínima para dar señal: <b id="s-edge-v">3.0%</b> sobre 50%
           <input id="s-edge" type="range" min="0" max="12" step="0.5"></label>
         <div class="toggles">
-          <label class="tg"><input id="s-autopick" type="checkbox"><span></span>El bot elige el mercado más rentable</label>
+          <label class="tg"><input id="s-autopick" type="checkbox"><span></span>Buscar automáticamente el mejor mercado</label>
           <label class="tg"><input id="s-autocont" type="checkbox"><span></span>Si la ronda sale bien, seguir con otra</label>
           <label class="tg"><input id="s-otc" type="checkbox"><span></span>Incluir mercados OTC</label>
         </div>
+        <p class="tiny muted">Desactivado: opera solo en el mercado que elegiste. Activado: el piloto puede cambiar al mercado que el escáner considere mejor.</p>
       </div>
 
       <div class="card glass">
