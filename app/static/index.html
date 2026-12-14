@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0d0b24">
+<title>Jesús Tu Papi · bot para Exnova</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%237c5cff'/%3E%3Cpath d='M12 42l12-14 10 9 18-20' fill='none' stroke='white' stroke-width='6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-mark" viewBox="0 0 24 24"><path d="M3 17l6-7 5 4 7-9" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="3" fill="currentColor"/></symbol>
+  <symbol id="i-mk" viewBox="0 0 24 24"><path d="M4 19V9m5 10V5m5 14v-7m5 7V8" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" fill="none"/></symbol>
+  <symbol id="i-set" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" fill="none"/><circle cx="16" cy="7" r="2.3" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="8" cy="17" r="2.3" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+  <symbol id="i-hist" viewBox="0 0 24 24"><path d="M5 5v5h5M5.6 10A8 8 0 1 1 4 13" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/><path d="M12 8v4l3 2" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" fill="none"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-6l-5 4v-4H6a2 2 0 0 1-2-2z" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round" fill="none"/></symbol>
+  <symbol id="i-ok" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" stroke="#fff" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/></symbol>
+</svg>
+
+<!-- ============ 1. clave de la app ============ -->
+<main id="gate" class="screen hide">
+  <div class="brand"><div class="mark"><svg><use href="#i-mark"/></svg></div>
+    <div><h1>Jesús Tu Papi</h1><small>tu bot para Exnova</small></div></div>
+  <h2 class="hello">Hola, jefe.</h2>
+  <p class="lead">Escribe tu clave para abrir el panel.</p>
+  <label class="field"><span>Clave de la app</span>
+    <input id="g-pass" class="inp" type="password" autocomplete="current-password" placeholder="La que pusiste en APP_PASSWORD"></label>
+  <button id="g-go" class="btn">Entrar</button>
+  <p id="g-err" class="err"></p>
+</main>
+
+<!-- ============ 2. conectar con Exnova ============ -->
+<main id="conn" class="screen hide">
+  <div class="brand"><div class="mark"><svg><use href="#i-mark"/></svg></div>
+    <div><h1>Jesús Tu Papi</h1><small>tu bot para Exnova</small></div></div>
+  <h2 class="hello">Conecta tu cuenta.</h2>
+  <p class="lead" id="c-lead">Entro con tu email y contraseña de Exnova. Nada de SSID.</p>
+
+  <div class="seg real" id="c-acc" style="margin-bottom:12px">
+    <button data-v="demo" class="on">Cuenta DEMO</button><button data-v="real">Cuenta REAL</button>
+  </div>
+
+  <div class="panel">
+    <div id="c-envok" class="hide" style="margin-bottom:6px">
+      <span class="chip win">Credenciales cargadas</span>
+      <span class="mut" id="c-hint" style="margin-left:6px;font-size:13px"></span>
+    </div>
+    <div id="c-form">
+      <label class="field"><span>Email de Exnova</span><input id="c-email" class="inp" type="email" autocomplete="username" inputmode="email"></label>
+      <label class="field"><span>Contraseña</span><input id="c-pw" class="inp" type="password" autocomplete="current-password"></label>
+      <p class="note" style="margin:-4px 2px 4px">Mejor guárdalos en Railway como <b>EXNOVA_EMAIL</b> y <b>EXNOVA_PASSWORD</b>. Lo que escribas aquí solo vive en memoria.</p>
+    </div>
+    <div id="c-sms" class="hide">
+      <label class="field"><span>Exnova te mandó un código por SMS</span><input id="c-code" class="inp" inputmode="numeric" placeholder="Código de 6 dígitos"></label>
+    </div>
+    <div id="c-real" class="hide">
+      <label class="field"><span>Para cuenta real escribe: <b class="gold">OPERAR REAL</b></span><input id="c-conf" class="inp" autocapitalize="characters"></label>
+      <p class="note" style="margin-top:-4px">Además el servidor necesita <b>ALLOW_REAL=1</b>. Stake máximo real: <b id="c-max">5</b>.</p>
+    </div>
+    <button id="c-go" class="btn" style="margin-top:6px">Entrar a Exnova</button>
+    <p id="c-err" class="err"></p>
+  </div>
+  <button id="c-sim" class="link">Probar primero sin cuenta (modo prueba)</button>
+</main>
+
+<!-- ============ 3. la app ============ -->
+<div id="app" class="hide">
+  <header class="top">
+    <div class="mark"><svg><use href="#i-mark"/></svg></div>
+    <div class="t">Jesús Tu Papi<small id="t-sub">Exnova</small></div>
+    <div class="sp"></div>
+    <div class="acct" id="acct"><i></i><b id="a-kind">DEMO</b><span class="num" id="a-bal">—</span></div>
+  </header>
+
+  <!-- PANEL -->
+  <section class="tab on" id="t-panel">
+    <div class="seg" id="mode" style="margin:4px 0 6px"><button data-v="manual">Manual</button><button data-v="auto">Automático</button></div>
+
+    <div class="hero">
+      <div class="ringwrap">
+        <svg viewBox="0 0 300 300" id="ring"></svg>
+        <div class="center">
+          <div class="lab" id="r-lab">Sesión</div>
+          <div class="big num" id="r-big">0.00</div>
+          <div class="sub" id="r-sub">sin operaciones</div>
+        </div>
+      </div>
+      <div class="status" id="status">Conectando…</div>
+    </div>
+
+    <div class="ctrl" id="ctrl-auto">
+      <button class="btn go" id="b-start">Iniciar piloto automático</button>
+    </div>
+    <div class="manual hide" id="ctrl-man">
+      <button class="btn go" data-d="CALL">▲ Sube</button>
+      <button class="btn stop" data-d="PUT">▼ Baja</button>
+    </div>
+
+    <h2>Lo que veo ahora</h2>
+    <div class="card" id="sigcard">
+      <div class="sig"><div style="flex:1;min-width:0"><div class="nm" id="s-name">—</div><div class="px num" id="s-px"></div></div>
+        <div class="dir WAIT" id="s-dir">ESPERA</div></div>
+      <canvas id="chart" width="600" height="340"></canvas>
+      <div class="meter"><div class="fill" id="m-fill" style="width:50%"></div><div class="be" id="m-be" data-l="" style="left:52%"></div></div>
+      <div class="mrow"><span>Prob. de ganar <b class="num" id="s-pw" style="color:var(--tx)">—</b></span><span id="s-cd" class="num"></span></div>
+      <div class="kv">
+        <div><small>Ganancia esperada</small><b id="s-ev">—</b></div>
+        <div><small>Calidad</small><b id="s-gr">—</b></div>
+        <div><small>Mercado</small><b id="s-rg">—</b></div>
+      </div>
+      <ul class="why" id="s-why"></ul>
+    </div>
+
+    <h2>Mejores mercados ahora</h2>
+    <div class="card"><div class="rows" id="rank"><div class="mut">Escaneando…</div></div></div>
+
+    <h2>Actividad</h2>
+    <div class="card"><div class="rows" id="feed"></div></div>
+    <p class="note">Ninguna IA acierta siempre: 50–60% es lo normal. Con pago de 90% necesitas ganar más de 52.6% solo para empatar. Prueba semanas en demo antes de usar dinero real.</p>
+  </section>
+
+  <!-- MERCADOS -->
+  <section class="tab" id="t-mk">
+    <h2 style="margin-top:6px">¿Dónde opera el bot?</h2>
+    <div class="seg" id="mk-mode">
+      <button data-v="auto">Automático</button><button data-v="custom">Mis mercados</button><button data-v="single">Uno solo</button>
+    </div>
+    <p class="note" id="mk-help"></p>
+    <input id="mk-q" class="inp" placeholder="Buscar mercado (EURUSD, BTC, AAPL…)" style="margin:12px 0 10px">
+    <div class="chips" id="mk-cats"></div>
+    <div class="card"><div class="rows" id="mk-list"><div class="mut">Cargando mercados…</div></div></div>
+  </section>
+
+  <!-- AJUSTES -->
+  <section class="tab" id="t-set">
+    <h2 style="margin-top:6px">Tiempo de cada operación</h2>
+    <div class="card">
+      <div class="exps" id="exps"></div>
+      <p class="note" id="exp-note"></p>
+    </div>
+    <h2>Dinero</h2>
+    <div class="card">
+      <div class="set"><div class="l"><b>Monto por operación</b><small id="st-max"></small></div><input class="nin" id="f-stake" type="number" min="1" step="1" inputmode="decimal"></div>
+      <div class="set"><div class="l"><b>Parar si pierdo</b><small>Límite de pérdida de la sesión</small></div><input class="nin" id="f-loss" type="number" min="1" inputmode="decimal"></div>
+      <div class="set"><div class="l"><b>Parar si gano</b><small>Meta de ganancia. 0 = sin meta</small></div><input class="nin" id="f-tp" type="number" min="0" inputmode="decimal"></div>
+    </div>
+    <h2>Rondas del piloto</h2>
+    <div class="card">
+      <div class="set"><div class="l"><b>Operaciones por ronda</b></div><input class="nin" id="f-ops" type="number" min="1" max="200" inputmode="numeric"></div>
+      <div class="set"><div class="l"><b>Parar la ronda con</b><small>Pérdidas seguidas en la ronda</small></div><input class="nin" id="f-ml" type="number" min="1" max="50" inputmode="numeric"></div>
+      <div class="set"><div class="l"><b>Seguir con otra ronda</b><small>Si la ronda termina en positivo</small></div><button class="sw" id="f-ac" aria-label="Seguir con otra ronda"></button></div>
+      <div class="set"><div class="l"><b>Pausa entre rondas</b><small>segundos</small></div><input class="nin" id="f-rd" type="number" min="0" max="600" inputmode="numeric"></div>
+    </div>
+    <h2>Qué tan exigente es el bot</h2>
+    <div class="card">
+      <div class="seg" id="f-edge" style="margin-bottom:6px"><button data-v="0.05">Cuidadoso</button><button data-v="0.03">Normal</button><button data-v="0.01">Atrevido</button></div>
+      <p class="note" style="margin-top:6px">Cuidadoso opera menos veces y solo con señales más fuertes.</p>
+      <div class="set"><div class="l"><b>Pago mínimo</b><small>No opera mercados que paguen menos (%)</small></div><input class="nin" id="f-pay" type="number" min="0" max="100" inputmode="numeric"></div>
+      <div class="set"><div class="l"><b>Espera entre operaciones</b><small>segundos</small></div><input class="nin" id="f-cd" type="number" min="0" max="120" inputmode="numeric"></div>
+      <div class="set"><div class="l"><b>Mercados que escanea</b><small>En modo automático, los N que mejor pagan</small></div><input class="nin" id="f-uni" type="number" min="2" max="20" inputmode="numeric"></div>
+      <div class="set"><div class="l"><b>Incluir OTC</b><small>Mercados del broker, también fines de semana</small></div><button class="sw" id="f-otc" aria-label="Incluir OTC"></button></div>
+    </div>
+    <h2>Cuenta</h2>
+    <div class="card">
+      <div class="set"><div class="l"><b id="ac-t">—</b><small id="ac-s"></small></div><button class="btn ghost sm" id="b-switch">Cambiar</button></div>
+    </div>
+  </section>
+
+  <!-- HISTORIAL -->
+  <section class="tab" id="t-hist">
+    <h2 style="margin-top:6px">Esta sesión</h2>
+    <div class="tiles">
+      <div class="tile"><small>Ganadas</small><b class="win" id="h-w">0</b></div>
+      <div class="tile"><small>Perdidas</small><b class="loss" id="h-l">0</b></div>
+      <div class="tile"><small>Acierto</small><b id="h-r">—</b></div>
+      <div class="tile"><small>Total</small><b id="h-p">0</b></div>
+    </div>
+    <div class="card"><h3>Rondas</h3><div class="rows" id="h-rounds"><div class="mut">Aún no hay rondas terminadas.</div></div></div>
+    <div class="card"><h3>Operaciones</h3><div class="rows" id="h-list"><div class="mut">Aún no hay operaciones.</div></div></div>
+    <div class="card"><h3>Señales sin dinero</h3><p class="mut" style="margin:0" id="h-shadow">Mide si las señales aciertan sin arriesgar nada.</p></div>
+  </section>
+
+  <!-- ANALISTA -->
+  <section class="tab" id="t-chat">
+    <h2 style="margin-top:6px">Analista</h2>
+    <div class="card">
+      <div class="chat" id="chat"><div class="msg a">Pregúntame por la señal, el riesgo o cómo van tus rondas. Yo explico; no opero por ti.</div></div>
+      <div class="cin"><input id="c-in" class="inp" placeholder="Escribe tu pregunta…"><button class="btn sm" id="c-send">Enviar</button></div>
+    </div>
+  </section>
+
+  <nav class="nav"><div id="nav">
+    <button data-t="panel" class="on"><svg><use href="#i-home"/></svg>Panel</button>
+    <button data-t="mk"><svg><use href="#i-mk"/></svg>Mercados</button>
+    <button data-t="set"><svg><use href="#i-set"/></svg>Ajustes</button>
+    <button data-t="hist"><svg><use href="#i-hist"/></svg>Historial</button>
+    <button data-t="chat"><svg><use href="#i-chat"/></svg>Analista</button>
+  </div></nav>
+</div>
+
+<script src="/static/app.js"></script>
+</body>
+</html>
