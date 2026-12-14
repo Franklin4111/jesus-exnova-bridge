@@ -101,6 +101,7 @@ class ExnovaBroker(Broker):
         self._bg_stop = threading.Event()
         self._last_assets_at = 0.0
         self._down_since: Optional[float] = None
+        self._fail: Dict[tuple, float] = {}
 
     # ------------------------------------------------------------------ conexión
     def connect(self, sms_code: Optional[str] = None):
@@ -177,7 +178,7 @@ class ExnovaBroker(Broker):
                     self._try_reconnect()
                     continue
                 self._load_balance()
-                if time.time() - self._last_assets_at > 30:
+                if time.time() - self._last_assets_at > 30 and self.connected():
                     self._load_assets()
             except Exception:  # noqa: BLE001
                 log.exception("bg loop")
@@ -307,6 +308,8 @@ class ExnovaBroker(Broker):
         ttl = max(1.5, min(bar, 15))
         if cached and now - cached[0] < ttl:
             candles = cached[1]
+        elif now - self._fail.get(key, 0) < 4:      # falló hace poco: no martillar al servidor
+            candles = cached[1] if cached else None
         else:
             candles = None
             try:
@@ -316,8 +319,10 @@ class ExnovaBroker(Broker):
                 log.debug("historial %s falló", asset, exc_info=True)
             if candles:
                 self._cache[key] = (now, candles)
-            elif cached:
-                candles = cached[1]
+                self._fail.pop(key, None)
+            else:
+                self._fail[key] = now
+                candles = cached[1] if cached else None
         out = self._to_bars(candles, bar, closed_only) if candles else None
         if out is None:
             out = ticks_to_bars(self.ticks(asset, 5000), bar, closed_only)
