@@ -1,0 +1,6 @@
+starlette>=0.37
+uvicorn>=0.30
+numpy>=1.26
+pandas>=2.1.4
+requests>=2.31
+websocket-client>=1.7
