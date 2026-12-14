@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="es"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="claude:search" content="Analizador de señales de trading para el celular. Eliges mercados y duración (5s a 5 min), pulsas Actualizar y una esfera se pone verde (CALL), roja (PUT) o gris (esperar). Solo analiza, no opera.">
+<title>Analizador</title>
+<style>
+:root{--bg:#0e1118;--card:#171c27;--tx:#f2f4f8;--mut:#98a2b6;--bd:#262d3d;--g:#22c55e;--r:#ef4444;--b:#3b7bf2}
+@media (prefers-color-scheme: light){:root{--bg:#eef1f6;--card:#fff;--tx:#10131a;--mut:#5a6578;--bd:#dde2ec}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,-apple-system,sans-serif;
+ padding:max(16px,env(safe-area-inset-top)) 14px calc(24px + env(safe-area-inset-bottom));max-width:520px;margin:auto}
+h1{font-size:18px;letter-spacing:3px;text-align:center;margin:6px 0 14px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:16px;padding:14px;margin-bottom:12px}
+input,button{font:inherit;color:inherit}
+input{width:100%;padding:13px;margin:5px 0;border-radius:12px;border:1px solid var(--bd);background:var(--bg)}
+.btn{width:100%;padding:15px;border:0;border-radius:14px;background:var(--b);color:#fff;font-weight:700;font-size:17px;margin-top:6px}
+.btn.alt{background:var(--bg);color:var(--tx);border:1px solid var(--bd);font-weight:500;font-size:15px}
+.btn:disabled{opacity:.5}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{padding:9px 14px;border-radius:999px;border:1px solid var(--bd);background:var(--bg);font-size:14px}
+.chip.on{background:var(--b);border-color:var(--b);color:#fff}
+.lbl{font-size:12px;color:var(--mut);text-transform:uppercase;letter-spacing:1px;margin:0 0 8px}
+#mk{max-height:220px;overflow:auto;display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.mk{padding:10px;border-radius:12px;border:1px solid var(--bd);background:var(--bg);font-size:13px;text-align:left}
+.mk.on{border-color:var(--b);box-shadow:inset 0 0 0 1px var(--b)}
+.mk.off{opacity:.4}.mk small{color:var(--mut);display:block}
+#orb{width:190px;height:190px;border-radius:50%;margin:10px auto 8px;background:#6b7280;transition:.4s}
+#orb.green{background:radial-gradient(circle at 35% 30%,#86efac,#16a34a);box-shadow:0 0 60px #22c55e88}
+#orb.red{background:radial-gradient(circle at 35% 30%,#fca5a5,#dc2626);box-shadow:0 0 60px #ef444488}
+#orb.load{animation:p 1s infinite}@keyframes p{50%{opacity:.35}}
+#big{font-size:22px;font-weight:800;text-align:center}
+#sub{color:var(--mut);text-align:center;font-size:13px;min-height:18px;margin-top:2px}
+.row{display:flex;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--bd)}
+.row:first-child{border-top:0}
+.dot{width:30px;height:30px;border-radius:50%;flex:none;background:#6b7280}
+.dot.green{background:var(--g)}.dot.red{background:var(--r)}
+.row b{font-size:15px}.row small{display:block;color:var(--mut);font-size:12px;margin-top:2px}
+.det{font-size:12px;color:var(--mut);padding:0 0 10px 42px;line-height:1.5}
+.note{font-size:12px;color:var(--mut);line-height:1.5;text-align:center;margin-top:14px}
+.hide{display:none}.err{color:var(--r);font-size:13px;margin-top:6px}
+</style></head><body>
+<h1>ANALIZADOR</h1>
+
+<div id="login" class="card">
+ <p class="lbl">Conectar (solo cuenta demo)</p>
+ <input id="em" type="email" placeholder="Email de Exnova" autocomplete="username">
+ <input id="pw" type="password" placeholder="Contraseña" autocomplete="current-password">
+ <input id="sms" class="hide" placeholder="Código SMS (2FA)">
+ <button class="btn" id="bc">Conectar</button>
+ <button class="btn alt" id="bs">Probar con datos simulados</button>
+ <div class="err" id="le"></div>
+</div>
+
+<div id="main" class="hide">
+ <div class="card">
+  <p class="lbl">Duración</p><div class="chips" id="ex"></div>
+  <p class="lbl" style="margin-top:14px">Mercados (elige uno o varios)</p>
+  <div id="mk"></div>
+ </div>
+ <div class="card">
+  <div id="orb"></div><div id="big">Listo</div><div id="sub">Elige mercados y pulsa Actualizar</div>
+  <button class="btn" id="go">ACTUALIZAR</button>
+ </div>
+ <div class="card hide" id="rc"><p class="lbl">Resultados</p><div id="res"></div></div>
+ <p class="note">Solo analiza, no opera por ti. Ninguna señal es garantía: el "acierto medido" es lo que
+ realmente logró el modelo en datos que no vio antes. Si cerca de 50-60 %, eso es lo normal.</p>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+let expiry=60,sel=new Set(),markets=[];
+const lab=s=>s>=60?(s/60)+' min':s+' s';
+const api=(p,o)=>fetch(p,o).then(r=>r.json());
+
+async function init(){
+ const m=await api('/api/meta');
+ if(m.connected)return enter(m.expiries);
+ window._ex=m.expiries;
+}
+init();
+
+async function conn(body){
+ $('le').textContent='Conectando...';
+ const r=await fetch('/api/connect',{method:'POST',body:JSON.stringify(body)}).then(r=>r.json());
+ if(r.need_2fa){$('sms').classList.remove('hide');$('le').textContent='Escribe el código SMS y pulsa Conectar';return}
+ if(!r.ok){$('le').textContent=r.message;return}
+ enter(window._ex||[5,10,15,30,60,120,180,300]);
+}
+$('bc').onclick=()=>conn({source:'exnova',email:$('em').value,password:$('pw').value,sms:$('sms').value});
+$('bs').onclick=()=>conn({source:'sim'});
+
+function enter(exs){
+ $('login').classList.add('hide');$('main').classList.remove('hide');
+ $('ex').innerHTML=exs.map(e=>`<button class="chip ${e==expiry?'on':''}" data-e="${e}">${lab(e)}</button>`).join('');
+ $('ex').onclick=ev=>{const e=ev.target.dataset.e;if(!e)return;expiry=+e;
+  [...$('ex').children].forEach(c=>c.classList.toggle('on',c.dataset.e==e));loadMk()};
+ loadMk();
+}
+async function loadMk(){
+ const r=await api('/api/markets?expiry='+expiry);markets=r.markets||[];
+ sel=new Set([...sel].filter(a=>markets.some(m=>m.id==a&&m.open)));
+ if(!sel.size){const f=markets.find(m=>m.open);if(f)sel.add(f.id)}
+ drawMk();
+}
+function drawMk(){
+ $('mk').innerHTML=markets.map(m=>`<button class="mk ${sel.has(m.id)?'on':''} ${m.open?'':'off'}" data-id="${m.id}">${m.name}<small>${m.payout}%${m.open?'':' · cerrado'}</small></button>`).join('');
+}
+$('mk').onclick=ev=>{const b=ev.target.closest('.mk');if(!b)return;const id=b.dataset.id;
+ const m=markets.find(x=>x.id==id);if(!m.open)return;
+ sel.has(id)?sel.delete(id):sel.add(id);drawMk()};
+
+$('go').onclick=async()=>{
+ if(!sel.size){$('sub').textContent='Elige al menos un mercado';return}
+ const o=$('orb');o.className='load';$('big').textContent='Analizando...';$('sub').textContent='';$('go').disabled=true;
+ try{
+  const r=await api(`/api/analyze?expiry=${expiry}&assets=${[...sel].join(',')}`);
+  if(r.error)throw new Error(r.error);
+  show(r.results);
+ }catch(e){o.className='';$('big').textContent='Error';$('sub').textContent=e.message}
+ $('go').disabled=false;
+};
+function name(id){const m=markets.find(x=>x.id==id);return m?m.name:id}
+function show(rs){
+ const best=rs.find(r=>r.direction==='CALL'||r.direction==='PUT');
+ const o=$('orb');
+ if(best){o.className=best.orb;$('big').textContent=(best.direction==='CALL'?'CALL ▲ COMPRAR':'PUT ▼ VENDER')+' · '+name(best.asset);
+  $('sub').textContent=`Prob. ${(best.p_win*100).toFixed(0)}% · ${lab(expiry)}`}
+ else{o.className='';$('big').textContent='SIN SEÑAL CLARA';$('sub').textContent='Mejor esperar y volver a actualizar'}
+ $('rc').classList.remove('hide');
+ $('res').innerHTML=rs.map(r=>{
+  if(!r.ok)return `<div class="row"><div class="dot"></div><div><b>${name(r.asset)}</b><small>${r.reason||'Sin datos'}</small></div></div>`;
+  const d=r.direction==='WAIT'?'Esperar':r.direction==='CALL'?'CALL ▲':'PUT ▼';
+  const oos=r.oos_conf_acc!=null?`${(r.oos_conf_acc*100).toFixed(0)}% (${r.oos_conf_n} casos)`:`${(r.oos_acc*100).toFixed(0)}% (${r.oos_n} casos)`;
+  const cf=r.confirm===true?'Confirmada por temporalidad mayor':r.confirm===false?'No confirmada por temporalidad mayor':'';
+  return `<div class="row"><div class="dot ${r.orb}"></div><div style="flex:1"><b>${name(r.asset)} · ${d}</b>
+   <small>Prob. ${(r.p_win*100).toFixed(0)}% · Nota ${r.grade} · ${r.regime}</small></div></div>
+   <div class="det">Acierto medido fuera de muestra: ${oos}<br>${cf?cf+'<br>':''}${(r.reasons||[]).slice(0,3).map(x=>(x.dir==='up'?'▲ ':'▼ ')+x.text).join('<br>')}</div>`}).join('');
+}
+</script></body></html>
